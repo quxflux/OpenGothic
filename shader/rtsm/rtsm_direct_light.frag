@@ -5,6 +5,7 @@
 #extension GL_EXT_samplerless_texture_functions : enable
 
 #include "lighting/tonemapping.glsl"
+#include "lighting/specular.glsl"
 #include "scene.glsl"
 #include "common.glsl"
 
@@ -35,7 +36,12 @@ void main() {
 
   const vec3  illuminance = scene.sunColor * light * shadow;
   const vec3  linear      = textureAlbedo(diff.rgb);
-  const vec3  luminance   = linear * Fd_Lambert * illuminance;
+  const float z           = texelFetch(depth, fragCoord, 0).r;
+  const vec2  ndc         = (vec2(fragCoord) + 0.5)/vec2(textureSize(depth, 0))*2.0 - 1.0;
+  const vec4  pos         = scene.viewProjectLwcInv*vec4(ndc, z, 1.0);
+  const vec3  normal      = normalFetch(gbufNormal, fragCoord);
+  const vec3  spec        = specularBrdf(diff, normal, -normalize(pos.xyz/pos.w), scene.sunDir);
+  const vec3  luminance   = (linear * Fd_Lambert + spec) * illuminance;
 
   const vec3  local       = linear * localLights;
 

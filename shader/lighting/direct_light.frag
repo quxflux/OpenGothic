@@ -8,6 +8,7 @@
 #include "lighting/tonemapping.glsl"
 #include "lighting/shadow_sampling.glsl"
 #include "lighting/purkinje_shift.glsl"
+#include "lighting/specular.glsl"
 #include "scene.glsl"
 #include "common.glsl"
 
@@ -150,7 +151,8 @@ void main(void) {
   const vec3 linear      = textureAlbedo(diff.rgb);
 
   const vec3 illuminance = scene.sunColor * light;
-  const vec3 luminance   = linear * illuminance * Fd_Lambert;
+  const vec3 view        = -normalize(worldPosLwc(gl_FragCoord.xy, d).xyz);
+  const vec3 luminance   = illuminance * (linear * Fd_Lambert + specularBrdf(diff, normal, view, scene.sunDir));
 
   outColor = vec4(luminance * scene.exposure, 0.0);
 

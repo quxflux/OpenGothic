@@ -7,6 +7,7 @@
 
 #include "virtual_shadow/vsm_common.glsl"
 #include "lighting/tonemapping.glsl"
+#include "lighting/specular.glsl"
 #include "scene.glsl"
 #include "common.glsl"
 
@@ -135,7 +136,9 @@ void main() {
   const vec3 linear      = textureAlbedo(diff.rgb);
 
   const vec3 illuminance = scene.sunColor * light * shadow;
-  const vec3 luminance   = linear * illuminance * Fd_Lambert;
+  const vec2 ndc         = (vec2(fragCoord) + 0.5)/vec2(textureSize(depth, 0))*2.0 - 1.0;
+  const vec4 pos         = scene.viewProjectLwcInv*vec4(ndc, z, 1.0);
+  const vec3 luminance   = illuminance * (linear * Fd_Lambert + specularBrdf(diff, normal, -normalize(pos.xyz/pos.w), scene.sunDir));
 
   outColor = vec4(luminance * scene.exposure, 1);
 

@@ -8,6 +8,7 @@
 
 #include "lighting/rt/rt_common.glsl"
 #include "lighting/tonemapping.glsl"
+#include "lighting/specular.glsl"
 #include "scene.glsl"
 #include "common.glsl"
 
@@ -91,6 +92,7 @@ void main() {
 
   vec4 pos = scene.viewProjectLwcInv*vec4(scr.x,scr.y,z,1.0);
   pos.xyz/=pos.w;
+  const vec3 view = -normalize(pos.xyz);
   pos.xyz += push.origin;
 
   vec3 ldir = (pos.xyz-cenPosition.xyz);
@@ -118,10 +120,11 @@ void main() {
   //outColor     = vec4(light,light,light,0.0);
   //outColor     = vec4(d.rgb*color*vec3(light),0.0);
 
-  const vec3 d      = texelFetch(gbufDiffuse, ivec2(gl_FragCoord.xy), 0).xyz;
+  const vec4 d      = texelFetch(gbufDiffuse, ivec2(gl_FragCoord.xy), 0);
   const vec3 linear = textureAlbedo(d.rgb);
+  const vec3 spec   = specularBrdf(d, normal, view, -normalize(ldir));
 
-  vec3 ret = linear * (color * light) * max(1.0, scene.exposure) * Fd_Lambert * 0.25;
+  vec3 ret = (linear * Fd_Lambert + spec) * (color * light) * max(1.0, scene.exposure) * 0.25;
 
   outColor = vec4(ret, 0.0);
   }
