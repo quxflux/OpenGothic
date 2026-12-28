@@ -5,7 +5,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 const float CurrentWeight  = 0.1;
-const float ReactiveWeight = 0.6;
+const float ReactiveWeight = 1.0; // flames change completely every frame: any history makes them a faint smear
 const float ClipGamma      = 1.25;
 
 layout(push_constant, std140) uniform Push {
