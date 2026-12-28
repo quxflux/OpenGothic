@@ -39,6 +39,7 @@ struct SceneDesc {
   vec4  cloudsDir;
   mat4  viewProjectLwcPrev;
   vec4  jitter;
+  uint  normalMapsEnabled;
   float probeGridBias;
   };
 

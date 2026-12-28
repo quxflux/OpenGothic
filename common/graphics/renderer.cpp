@@ -259,20 +259,28 @@ void Renderer::togglePathtrace() {
   setupSettings();
   }
 
-void Renderer::toggleRenderOption(std::string_view name) {
+void Renderer::toggleRenderOption(std::string_view name, bool& enabled) {
   if(name=="motionvectors") {
     settings.motionDbgEnabled = !settings.motionDbgEnabled;
+    enabled                   = settings.motionDbgEnabled;
     }
   else if(name=="taa") {
     settings.taaEnabled = !settings.taaEnabled;
     taa.reset           = true;
+    enabled             = settings.taaEnabled;
     }
   else if(name=="rtreflections") {
     settings.rtrEnabled = !settings.rtrEnabled;
     rtr.reset           = true;
+    enabled             = isRtReflections();
     }
   else if(name=="rtreflectionsdbg") {
     settings.rtrDbgEnabled = !settings.rtrDbgEnabled;
+    enabled                = settings.rtrDbgEnabled;
+    }
+  else if(name=="normalmaps") {
+    settings.normalMapsEnabled = !settings.normalMapsEnabled;
+    enabled                    = settings.normalMapsEnabled;
     }
   }
 
@@ -711,6 +719,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   prepareUniforms(wview);
   const auto jitter = settings.taaEnabled ? taaJitter(taa.frame, res) : Vec2();
+  wview.setNormalMapsEnabled(settings.normalMapsEnabled);
   wview.preFrameUpdate(camera, jitter, tickCount, fId);
   wview.prepareGlobals(cmd,fId);
 

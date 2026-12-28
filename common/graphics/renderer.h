@@ -147,7 +147,7 @@ class Renderer final {
     void toggleVsm();
     void toggleRtsm();
     void togglePathtrace();
-    void toggleRenderOption(std::string_view name);
+    void toggleRenderOption(std::string_view name, bool& enabled);
     bool isRtReflections() const;
 
     struct Settings {
@@ -159,6 +159,7 @@ class Renderer final {
       bool           taaEnabled         = false;
       bool           rtrEnabled         = false;
       bool           rtrDbgEnabled      = false;
+      bool           normalMapsEnabled  = true;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;

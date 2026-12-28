@@ -183,6 +183,10 @@ void SceneGlobals::setWorld(const WorldView &wview) {
   uboGlobalCpu.plPosY  = std::clamp(uboGlobalCpu.plPosY, 0.f, 1000.f);
   }
 
+void SceneGlobals::setNormalMapsEnabled(bool enabled) {
+  uboGlobalCpu.normalMapsEnabled = enabled ? 1 : 0;
+  }
+
 void SceneGlobals::setUnderWater(bool w) {
   uboGlobalCpu.underWater = w ? 1 : 0;
   }

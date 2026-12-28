@@ -154,6 +154,7 @@ Marvin::Marvin() {
     {"toggle taa",                 C_ToggleTaa},
     {"toggle rtreflections",       C_ToggleRtReflections},
     {"toggle rtreflectionsdbg",    C_ToggleRtReflectionsDbg},
+    {"toggle normalmaps",          C_ToggleNormalMaps},
     };
   }
 
@@ -481,16 +482,19 @@ bool Marvin::exec(std::string_view v) {
       Gothic::inst().togglePathtrace();
       return true;
     case C_ToggleMotionDbg:
-      Gothic::inst().toggleRenderOption("motionvectors");
+      toggleRenderOption("motionvectors");
       return true;
     case C_ToggleTaa:
-      Gothic::inst().toggleRenderOption("taa");
+      toggleRenderOption("taa");
       return true;
     case C_ToggleRtReflections:
-      Gothic::inst().toggleRenderOption("rtreflections");
+      toggleRenderOption("rtreflections");
       return true;
     case C_ToggleRtReflectionsDbg:
-      Gothic::inst().toggleRenderOption("rtreflectionsdbg");
+      toggleRenderOption("rtreflectionsdbg");
+      return true;
+    case C_ToggleNormalMaps:
+      toggleRenderOption("normalmaps");
       return true;
     }
 
@@ -523,6 +527,12 @@ bool Marvin::addItemOrNpcBySymbolName(World* world, std::string_view name, const
   if(cls->name()=="C_ITEM")
     return (world->addItem(id, at)!=nullptr);
   return false;
+  }
+
+void Marvin::toggleRenderOption(std::string_view name) {
+  bool enabled = false;
+  Gothic::inst().toggleRenderOption(name, enabled);
+  print(string_frm(name, enabled ? ": on" : ": off"));
   }
 
 bool Marvin::printVariable(World* world, std::string_view name) {

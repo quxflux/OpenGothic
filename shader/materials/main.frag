@@ -204,7 +204,7 @@ vec4 diffuseTex() {
 #if defined(GBUFFER) && (MESH_TYPE!=T_PFX)
 // Meshes carry no tangents: build the tangent frame from screen-space derivatives (Schueler, "Followup: Normal Mapping Without Precomputed Tangents")
 vec3 applyNormalMap(vec3 n) {
-  if((bucket[bucketId].flags & BK_NORMAL_MAP)==0)
+  if((bucket[bucketId].flags & BK_NORMAL_MAP)==0 || scene.normalMapsEnabled==0)
     return n;
 #if defined(BINDLESS)
   nonuniformEXT uint tId = bucketId;

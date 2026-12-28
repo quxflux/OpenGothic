@@ -37,6 +37,7 @@ class SceneGlobals final {
     void setSky(const Sky& s);
     void setWorld(const WorldView& wview);
     void setUnderWater(bool w);
+    void setNormalMapsEnabled(bool enabled);
 
     void setTime(uint64_t time);
     void commitUbo(uint8_t fId);
@@ -122,6 +123,7 @@ class SceneGlobals final {
       Tempest::Vec2                   cloudsDir[2] = {};
       Tempest::Matrix4x4              viewProjectLwcPrev;
       Tempest::Vec4                   jitter;
+      uint32_t                        normalMapsEnabled = 1;
 
       float                           probeGridBias = 3;
       };
