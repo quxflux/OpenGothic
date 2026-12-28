@@ -9,6 +9,9 @@
 #include <Tempest/Application>
 #include <Tempest/Log>
 
+#include <cstdio>
+#include <fstream>
+
 #include "ui/dialogmenu.h"
 #include "ui/menuroot.h"
 #include "ui/stacklayout.h"
@@ -51,6 +54,7 @@ MainWindow::MainWindow(Device& device)
 
   //renderer.resetSwapchain();
   setupUi();
+  loadCapture();
 
   barBack    = Resources::loadTexture("BAR_BACK.TGA");
   barHp      = Resources::loadTexture("BAR_HEALTH.TGA");
@@ -1322,6 +1326,7 @@ void MainWindow::render(){
     if(Gothic::inst().isBenchmarkMode() && Gothic::inst().world()!=nullptr && Gothic::inst().world()->currentCs()!=nullptr)
       benchmark.push(t-time);
     time = t;
+    tickCapture();
     }
   catch(const Tempest::SwapchainSuboptimal&) {
     Log::e("swapchain is outdated - reset renderer");
@@ -1362,4 +1367,83 @@ void MainWindow::BenchmarkData::clear() {
   low1procent.clear();
   numFrames = 0;
   fpsSum = 0;
+  }
+
+void MainWindow::loadCapture() {
+  const auto path = CommandLine::inst().captureScript();
+  if(path.empty())
+    return;
+  std::ifstream fin{std::string(path)};
+  if(!fin) {
+    Log::e("capture: unable to open \"", path, "\"");
+    return;
+    }
+  for(std::string ln; std::getline(fin, ln);) {
+    while(!ln.empty() && (ln.back()=='\r' || ln.back()==' '))
+      ln.pop_back();
+    if(!ln.empty() && ln[0]!='#')
+      capture.lines.push_back(ln);
+    }
+  }
+
+void MainWindow::tickCapture() {
+  if(capture.next>=capture.lines.size())
+    return;
+  if(Gothic::inst().world()==nullptr || Gothic::inst().checkLoading()!=Gothic::LoadState::Idle)
+    return;
+
+  const uint64_t now = Application::tickCount();
+  if(!capture.started) {
+    // let streaming and temporal history settle after loading
+    capture.started   = true;
+    capture.waitUntil = now + 3000;
+    }
+  if(now<capture.waitUntil)
+    return;
+
+  while(capture.next<capture.lines.size()) {
+    const std::string_view ln  = capture.lines[capture.next++];
+    const size_t           sp  = ln.find(' ');
+    const std::string_view cmd = ln.substr(0, sp);
+    const std::string      arg = sp==std::string_view::npos ? std::string() : std::string(ln.substr(sp+1));
+    Log::i("capture: ", ln);
+
+    if(cmd=="wait") {
+      capture.waitUntil = now + uint64_t(std::stod(arg)*1000.0);
+      return;
+      }
+    if(cmd=="exec") {
+      if(!capture.marvin.exec(arg))
+        Log::e("capture: command failed \"", arg, "\"");
+      continue;
+      }
+    if(cmd=="waypoints") {
+      // log waypoint names containing the argument: the filter rejects all, so it sees every point
+      Gothic::inst().world()->findWayPoint(Vec3(), [&arg](const WayPoint& wp) {
+        if(wp.name.find(arg)!=std::string::npos)
+          Log::i("capture: wp ", wp.name, " ", wp.pos.x, " ", wp.pos.y, " ", wp.pos.z);
+        return false;
+        });
+      continue;
+      }
+    if(cmd=="camera") {
+      // yaw pitch, in degrees
+      float yaw = 0, pitch = 0;
+      std::sscanf(arg.c_str(), "%f %f", &yaw, &pitch);
+      if(auto c = Gothic::inst().camera())
+        c->setSpin(PointF(pitch, yaw));
+      continue;
+      }
+    if(cmd=="shot") {
+      auto tex = renderer.screenshoot(cmdId, Size(int(swapchain.w()), int(swapchain.h())));
+      if(!tex.isEmpty())
+        device.readPixels(textureCast<const Texture2d&>(tex)).save(arg.c_str());
+      return;
+      }
+    if(cmd=="quit") {
+      Tempest::SystemApi::exit();
+      return;
+      }
+    Log::e("capture: unknown command \"", ln, "\"");
+    }
   }

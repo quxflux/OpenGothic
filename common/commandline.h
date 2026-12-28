@@ -50,6 +50,7 @@ class CommandLine {
     bool                isTaa()             const { return taa;          }
     bool                isRtReflections()   const { return rtr;          }
     std::string_view    defaultSave()       const { return saveDef;      }
+    std::string_view    captureScript()     const { return capture;      }
 
     std::string         wrldDef;
 
@@ -61,6 +62,7 @@ class CommandLine {
     std::u16string      gscript;
     std::u16string      gcutscene;
     std::string         saveDef;
+    std::string         capture;
     bool                devmode       = false;
     bool                noMenu        = false;
     Benchmark           isBenchmark   = Benchmark::None;

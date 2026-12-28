@@ -162,6 +162,12 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         taa = boolArg(argv[i]);
       }
+    else if(arg=="-capture") {
+      // not to document - automated screenshots for rendering work
+      ++i;
+      if(i<argc)
+        capture = argv[i];
+      }
     else if(arg=="-rtr") {
       ++i;
       if(i<argc)

@@ -176,7 +176,19 @@ class MainWindow : public Tempest::Window {
       double   get() const;
       void     push(uint64_t t);
       };
+    // "-capture <script>": wait/exec/camera/shot/quit, one command per line
+    struct Capture {
+      std::vector<std::string> lines;
+      size_t                   next      = 0;
+      uint64_t                 waitUntil = 0;
+      bool                     started   = false;
+      Marvin                   marvin;
+      };
+    void          loadCapture();
+    void          tickCapture();
+
     Fps           fps;
     BenchmarkData benchmark;
+    Capture       capture;
     uint64_t      maxFpsInv = 0;
   };
