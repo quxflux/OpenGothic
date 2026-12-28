@@ -114,13 +114,14 @@ class Renderer final {
     void drawAmbient      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& view);
     void drawTonemapping  (Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawCMAA2        (Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
-    void drawReflections  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawReflections  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool rtReflections);
     void drawUnderwater   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawFog          (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionVectors(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawReactiveMask (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawRtReflections(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
 
@@ -148,6 +149,8 @@ class Renderer final {
     void togglePathtrace();
     void toggleMotionDbg();
     void toggleTaa();
+    void toggleRtReflections();
+    bool isRtReflections() const;
 
     struct Settings {
       const uint32_t shadowResolution   = 2048;
@@ -156,6 +159,7 @@ class Renderer final {
       bool           pathTraceEnabled   = false;
       bool           motionDbgEnabled   = false;
       bool           taaEnabled         = false;
+      bool           rtrEnabled         = false;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
@@ -302,6 +306,13 @@ class Renderer final {
       uint32_t                  frame = 0;
       bool                      reset = true;
       } taa;
+
+    struct {
+      Tempest::StorageImage     trace;
+      Tempest::StorageImage     history[2];
+      uint32_t                  frame = 0;
+      bool                      reset = true;
+      } rtr;
 
     struct {
       Tempest::StorageBuffer    epipoles;

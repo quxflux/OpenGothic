@@ -48,6 +48,7 @@ class CommandLine {
     bool                doForceG2NR()       const { return forceG2NR;    }
     bool                aaPreset()          const { return aaPresetId;   }
     bool                isTaa()             const { return taa;          }
+    bool                isRtReflections()   const { return rtr;          }
     std::string_view    defaultSave()       const { return saveDef;      }
 
     std::string         wrldDef;
@@ -81,5 +82,6 @@ class CommandLine {
     bool                forceG2NR     = false;
     uint32_t            aaPresetId    = 0;
     bool                taa           = false;
+    bool                rtr           = false;
     };
 

@@ -225,6 +225,12 @@ void Shaders::compileShaders() noexcept {
 
   cmaa2ProcessCandidates = computeShader("cmaa2_process_candidates.comp.sprv");
 
+  if(opts.doRayQuery) {
+    rtReflect          = computeShader("rt_reflect.comp.sprv");
+    rtReflectDenoise   = computeShader("rt_reflect_denoise.comp.sprv");
+    rtReflectComposite = reflectionShader("rt_reflect_composite.frag.sprv", false);
+    }
+
   cameraMotion = computeShader("camera_motion.comp.sprv");
   taaResolve   = computeShader("taa.comp.sprv");
   reactiveMask = computeShader("reactive_mask.comp.sprv");

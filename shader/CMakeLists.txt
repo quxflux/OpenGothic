@@ -386,6 +386,11 @@ add_shader(cmaa2_process_candidates.comp           antialiasing/cmaa2/process_ca
 add_shader(cmaa2_deferred_color_apply_2x2.vert     antialiasing/cmaa2/deferred_color_apply_2x2.vert)
 add_shader(cmaa2_deferred_color_apply_2x2.frag     antialiasing/cmaa2/deferred_color_apply_2x2.frag)
 
+# ray traced reflections
+add_shader(rt_reflect.comp           lighting/reflections/rt_reflect.comp -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(rt_reflect_denoise.comp   lighting/reflections/rt_reflect_denoise.comp)
+add_shader(rt_reflect_composite.frag lighting/reflections/rt_reflect_composite.frag)
+
 # temporal
 add_shader(camera_motion.comp        temporal/camera_motion.comp)
 add_shader(motion_dbg.frag           temporal/motion_dbg.frag)

@@ -1,0 +1,160 @@
+#version 460
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "lighting/rt/rt_common.glsl"
+#include "lighting/tonemapping.glsl"
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int   SsrSteps      = 32;
+const float RayDistance   = 50000.0; // 500m
+const float SsrThickness  = 0.02;    // in linear depth, relative
+
+layout(push_constant, std430) uniform Push {
+  uint frameId;
+  } push;
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1) uniform sampler2D  gbufDiffuse;
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4) uniform sampler2D  sceneColor;
+layout(binding = 5) uniform sampler2D  skyLUT;
+layout(binding = 12, rgba16f) uniform writeonly image2D result;
+layout(binding = 13) uniform texture2D irradiance;
+
+vec3 skyIrradiance(vec3 n) {
+  const ivec3 d = ivec3(n.x>=0 ? 1 : 0, n.y>=0 ? 1 : 0, n.z>=0 ? 1 : 0);
+  n = n*n;
+  return texelFetch(irradiance, ivec2(0,d.x), 0).rgb * n.x +
+         texelFetch(irradiance, ivec2(1,d.y), 0).rgb * n.y +
+         texelFetch(irradiance, ivec2(2,d.z), 0).rgb * n.z;
+  }
+
+vec3 skyColor(vec3 dir) {
+  return textureSkyLUT(skyLUT, vec3(0,RPlanet,0), dir, scene.sunDir) * scene.GSunIntensity * scene.exposure;
+  }
+
+// GGX half-vector sample around n, alpha = roughness^2
+vec3 sampleGgx(vec3 n, float alpha, vec2 u) {
+  const float phi  = 2.0*M_PI*u.x;
+  const float cosT = sqrt((1.0 - u.y)/(1.0 + (alpha*alpha - 1.0)*u.y));
+  const float sinT = sqrt(max(1.0 - cosT*cosT, 0.0));
+  const vec3  up   = abs(n.y) < 0.999 ? vec3(0,1,0) : vec3(1,0,0);
+  const vec3  t    = normalize(cross(up, n));
+  const vec3  b    = cross(n, t);
+  return normalize(t*(cos(phi)*sinT) + b*(sin(phi)*sinT) + n*cosT);
+  }
+
+// Screen-space march first: catches NPCs and other geometry missing from the TLAS.
+bool traceScreen(vec3 start, vec3 dir, out vec4 color) {
+  const vec4 end4 = scene.viewProject*vec4(start + dir*RayDistance, 1.0);
+  const vec4 bgn4 = scene.viewProject*vec4(start, 1.0);
+  if(end4.w <= 0.0)
+    return false; // towards the camera: leave to RT
+
+  const vec3  bgn = bgn4.xyz/bgn4.w;
+  const vec3  end = end4.xyz/end4.w;
+  const float off = interleavedGradientNoise(vec2(gl_GlobalInvocationID.xy) + float(push.frameId%64u)*5.588238);
+
+  for(int i=1; i<=SsrSteps; ++i) {
+    const float t   = (float(i) + off)/float(SsrSteps);
+    const vec3  pos = mix(bgn, end, t*t);
+    if(any(greaterThan(abs(pos.xy), vec2(1.0))) || pos.z>=1.0)
+      return false;
+
+    const vec2  uv = pos.xy*0.5 + 0.5;
+    const float z  = textureLod(depth, uv, 0).r;
+    if(z >= pos.z || z>=1.0)
+      continue;
+
+    const float rayLin = linearDepth(pos.z, scene.clipInfo);
+    const float smpLin = linearDepth(z,     scene.clipInfo);
+    if(rayLin - smpLin > rayLin*SsrThickness)
+      return false; // passed behind an occluder: screen data is not enough
+
+    const vec4 hit = scene.viewProjectInv*vec4(pos.xy, z, 1.0);
+    color = vec4(textureLod(sceneColor, uv, 0).rgb, length(hit.xyz/hit.w - start));
+    return true;
+    }
+  return false;
+  }
+
+vec3 shadeHit(vec3 pos, vec3 dir, const ResolvedHit hit) {
+  const vec3 albedo = textureAlbedo(sampleHitTexture(hit.textureId, hit.uv, 0.0).rgb);
+  vec3       n      = hit.normal;
+  if(dot(n, dir) > 0.0)
+    n = -n;
+
+  float sun = max(dot(n, scene.sunDir), 0.0);
+  if(sun > 0.0) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, topLevelAS, RayFlagsShadow, CM_ShadowCaster, pos + n*2.0, 0.0, scene.sunDir, RayDistance);
+    rayQueryProceedShadow(rq);
+    if(rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+      sun = 0.0;
+    }
+
+  const vec3 ambient = scene.ambient + skyIrradiance(n)*0.8 + (n.y*0.25 + 0.75)*NightAmbient*Fd_Lambert;
+  return albedo*(scene.sunColor*sun*Fd_Lambert + ambient)*scene.exposure;
+  }
+
+vec4 traceWorld(vec3 start, vec3 dir) {
+  rayQueryEXT rq;
+  rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsSkipAABBEXT, CM_ShadowCaster, start, 0.0, dir, RayDistance);
+  rayQueryProceedAlphaTest(rq);
+  if(rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+    return vec4(skyColor(dir), RayDistance);
+
+  const ResolvedHit hit = resolveCommittedHit(rq);
+  return vec4(shadeHit(start + dir*hit.t, dir, hit), hit.t);
+  }
+
+void main() {
+  const ivec2 size = textureSize(depth, 0);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const float z    = texelFetch(depth, frag, 0).r;
+  const vec4  diff = texelFetch(gbufDiffuse, frag, 0);
+  float rough = 0;
+  bool  metal = false;
+  const bool  water    = isGBufWater(diff.a);
+  const float strength = water ? 1.0 : decodeReflectivity(diff.a, rough, metal);
+  if(z>=1.0 || strength<=0.0 || (water && scene.underWater!=0)) {
+    imageStore(result, frag, vec4(0));
+    return;
+    }
+
+  const vec2 uv    = (vec2(frag) + 0.5)/vec2(size);
+  const vec4 pos4  = scene.viewProjectInv*vec4(uv*2.0 - 1.0, z, 1.0);
+  const vec3 pos   = pos4.xyz/pos4.w;
+  const vec3 view  = normalize(pos - scene.camPos);
+  const vec3 n     = normalFetch(gbufNormal, frag);
+
+  vec3 refl = reflect(view, n);
+  if(water) {
+    // same as the screen-space water reflection: no downward rays
+    refl.y = max(refl.y, 0.0);
+    refl   = normalize(refl);
+    } else {
+    const vec2 u = vec2(interleavedGradientNoise(vec2(frag) + float(push.frameId%64u)*5.588238),
+                        interleavedGradientNoise(vec2(frag.yx) + float(push.frameId%64u)*3.122953));
+    const vec3 h = sampleGgx(n, rough*rough, u);
+    refl = reflect(view, h);
+    if(dot(refl, n) <= 0.0)
+      refl = reflect(view, n);
+    }
+
+  const vec3 start = pos + n*2.0; // 2cm off the surface
+  vec4 color;
+  if(traceScreen(start, refl, color)) {
+    imageStore(result, frag, color);
+    return;
+    }
+  imageStore(result, frag, traceWorld(start, refl));
+  }

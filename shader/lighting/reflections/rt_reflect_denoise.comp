@@ -1,0 +1,75 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float ClipGamma = 2.0;
+
+layout(push_constant, std430) uniform Push {
+  uint reset;
+  } push;
+layout(binding = 0) uniform sampler2D  current;
+layout(binding = 1) uniform sampler2D  motion;
+layout(binding = 2) uniform sampler2D  history;
+layout(binding = 3, rgba16f) uniform writeonly image2D result;
+layout(binding = 4) uniform sampler2D  gbufDiffuse;
+
+// Rough reflections are traced with one jittered ray per pixel: accumulate them over time.
+// Mirror-like ones are almost noise free and only need a little smoothing.
+float blendWeight(float hint) {
+  if(isGBufWater(hint))
+    return 0.5;
+  float rough;
+  bool  metal;
+  decodeReflectivity(hint, rough, metal);
+  return rough > 0.25 ? 0.08 : 0.25;
+  }
+
+void main() {
+  const ivec2 size = imageSize(result);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const vec4 cur = texelFetch(current, frag, 0);
+  if(cur == vec4(0)) {
+    imageStore(result, frag, vec4(0));
+    return;
+    }
+
+  vec4 m1 = vec4(0), m2 = vec4(0);
+  float cnt = 0;
+  [[unroll]]
+  for(int y = -1; y <= 1; ++y) {
+    [[unroll]]
+    for(int x = -1; x <= 1; ++x) {
+      const vec4 c = texelFetch(current, clamp(frag + ivec2(x, y), ivec2(0), size - 1), 0);
+      if(c == vec4(0))
+        continue; // neighbour without reflection
+      m1  += c;
+      m2  += c*c;
+      cnt += 1.0;
+      }
+    }
+
+  const vec2 uv     = (vec2(frag) + 0.5)/vec2(size);
+  const vec2 prevUv = uv + texelFetch(motion, frag, 0).xy;
+  if(push.reset!=0 || any(lessThan(prevUv, vec2(0))) || any(greaterThan(prevUv, vec2(1)))) {
+    imageStore(result, frag, cur);
+    return;
+    }
+
+  const vec4 mean  = m1/cnt;
+  const vec4 sigma = sqrt(max(m2/cnt - mean*mean, vec4(0)));
+  vec4       hist  = textureLod(history, prevUv, 0);
+  if(hist == vec4(0))
+    hist = cur; // surface had no reflection last frame
+  hist = clamp(hist, mean - ClipGamma*sigma, mean + ClipGamma*sigma);
+
+  const float alpha = blendWeight(texelFetch(gbufDiffuse, frag, 0).a);
+  imageStore(result, frag, mix(hist, cur, alpha));
+  }

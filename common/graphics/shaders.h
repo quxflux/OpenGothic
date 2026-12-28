@@ -85,6 +85,10 @@ class Shaders {
     Tempest::ComputePipeline cmaa2ProcessCandidates;
     Tempest::RenderPipeline  cmaa2DeferredColorApply2x2;
 
+    // RT reflections
+    Tempest::ComputePipeline rtReflect, rtReflectDenoise;
+    Tempest::RenderPipeline  rtReflectComposite;
+
     // Temporal
     Tempest::ComputePipeline cameraMotion, taaResolve, reactiveMask;
     Tempest::RenderPipeline  motionDbg;

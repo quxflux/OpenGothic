@@ -104,7 +104,9 @@ Renderer::Renderer() {
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
   Gothic::inst().toggleMotionDbg.bind(this, &Renderer::toggleMotionDbg);
   Gothic::inst().toggleTaa      .bind(this, &Renderer::toggleTaa);
+  Gothic::inst().toggleRtReflections.bind(this, &Renderer::toggleRtReflections);
   settings.taaEnabled = CommandLine::inst().isTaa();
+  settings.rtrEnabled = CommandLine::inst().isRtReflections();
 
   settings.giMethod     = Shaders::options().doGi;
   settings.shadowMethod = Shaders::options().doShadows;
@@ -268,8 +270,18 @@ void Renderer::toggleTaa() {
   taa.reset           = true;
   }
 
+void Renderer::toggleRtReflections() {
+  settings.rtrEnabled = !settings.rtrEnabled;
+  rtr.reset           = true;
+  }
+
+bool Renderer::isRtReflections() const {
+  return settings.rtrEnabled && !shaders.rtReflect.isEmpty();
+  }
+
 void Renderer::onWorldChanged() {
   taa.reset = true;
+  rtr.reset = true;
   microrendering.frame = 0;
   Resources::recycle(std::move(microrendering.surfels));
   Resources::recycle(std::move(microrendering.surfelBins));
@@ -307,6 +319,8 @@ bool Renderer::requiresRtScene() const {
     return false;
 
   if(settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
+    return true;
+  if(isRtReflections())
     return true;
   if(settings.shadowMethod==ShadowMethod::ShadowMap || lights.directLightPso==&shaders.lightsRq)
     return true;
@@ -772,8 +786,13 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     hud(cmd);
     }
 
+  drawMotionVectors(cmd, wview);
+  const bool rtReflections = isRtReflections() && !camera.isInWater() && !wview.sceneGlobals().rtScene.tlas.isEmpty();
+  if(rtReflections)
+    drawRtReflections(cmd, wview);
+
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
-  drawReflections(cmd, wview);
+  drawReflections(cmd, wview, rtReflections);
   if(const auto& hud = hudCallbacks[size_t(HudStage::AfterReflections)])
     hud(cmd);
   if(camera.isInWater()) {
@@ -784,7 +803,6 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     drawFog(cmd, wview);
     }
 
-  drawMotionVectors(cmd, wview);
   drawTaa(cmd);
   drawMotionDbg(cmd);
 
@@ -1813,7 +1831,19 @@ void Renderer::drawGWater(Encoder<CommandBuffer>& cmd, WorldView& view) {
   view.drawWater(cmd);
   }
 
-void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wview, bool rtReflections) {
+  if(rtReflections) {
+    cmd.setDebugMarker("RT reflections composite");
+    cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(1, gbufDiffuse,      Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(2, gbufNormal,       Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(3, zbuffer,          Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(4, rtr.history[rtr.frame%2], Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setPipeline(shaders.rtReflectComposite);
+    cmd.draw(nullptr, 0, 3);
+    return;
+    }
+
   auto& pso = settings.zEnvMappingEnabled ? shaders.waterReflectionSSR : shaders.waterReflection;
 
   cmd.setDebugMarker("Reflections");
@@ -1833,7 +1863,7 @@ void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wvi
   }
 
 void Renderer::drawMotionVectors(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  if(!settings.motionDbgEnabled && !settings.taaEnabled)
+  if(!settings.motionDbgEnabled && !settings.taaEnabled && !isRtReflections())
     return;
 
   cmd.setFramebuffer({});
@@ -1855,6 +1885,56 @@ void Renderer::drawMotionDbg(Encoder<CommandBuffer>& cmd) {
   cmd.setBinding(0, motionVectors, Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.motionDbg);
   cmd.draw(nullptr, 0, 3);
+  }
+
+void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  auto& device = Resources::device();
+  auto& scene  = wview.sceneGlobals();
+  if(rtr.trace.size()!=zbuffer.size()) {
+    Resources::recycle(std::move(rtr.trace));
+    rtr.trace = device.image2d(TextureFormat::RGBA16F, zbuffer.size());
+    for(auto& h:rtr.history) {
+      Resources::recycle(std::move(h));
+      h = device.image2d(TextureFormat::RGBA16F, zbuffer.size());
+      }
+    rtr.reset = true;
+    }
+
+  rtr.frame++;
+  auto& prev = rtr.history[(rtr.frame + 1) % 2];
+  auto& curr = rtr.history[rtr.frame % 2];
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("RT reflections");
+  cmd.setPushData(rtr.frame);
+  cmd.setBinding(0,  scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1,  gbufDiffuse, Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(2,  gbufNormal,  Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(3,  zbuffer,     Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(4,  sceneOpaque, Sampler::bilinear(ClampMode::ClampToEdge));
+  cmd.setBinding(5,  sky.viewCldLut, sky.sampler);
+  cmd.setBinding(6,  scene.rtScene.tlas);
+  cmd.setBinding(7,  Sampler::trillinear());
+  cmd.setBinding(8,  scene.rtScene.tex);
+  cmd.setBinding(9,  scene.rtScene.vbo);
+  cmd.setBinding(10, scene.rtScene.ibo);
+  cmd.setBinding(11, scene.rtScene.rtDesc);
+  cmd.setBinding(12, rtr.trace);
+  cmd.setBinding(13, sky.irradianceLut);
+  cmd.setPipeline(shaders.rtReflect);
+  cmd.dispatchThreads(rtr.trace.size());
+
+  const uint32_t reset = rtr.reset ? 1 : 0;
+  cmd.setDebugMarker("RT reflections denoise");
+  cmd.setPushData(reset);
+  cmd.setBinding(0, rtr.trace,     Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(1, motionVectors, Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(2, prev,          Sampler::bilinear(ClampMode::ClampToEdge));
+  cmd.setBinding(3, curr);
+  cmd.setBinding(4, gbufDiffuse,   Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setPipeline(shaders.rtReflectDenoise);
+  cmd.dispatchThreads(curr.size());
+  rtr.reset = false;
   }
 
 void Renderer::drawReactiveMask(Encoder<CommandBuffer>& cmd) {
