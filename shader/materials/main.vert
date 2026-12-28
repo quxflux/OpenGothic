@@ -28,6 +28,10 @@ layout(push_constant, std430) uniform Push {
   } push;
 #endif
 
+#if defined(MAT_MOTION)
+layout(binding = L_InstPrev, std430) readonly buffer MemPrev { uint instanceMemPrev[]; };
+#endif
+
 #if defined(GL_VERTEX_SHADER)
 out gl_PerVertex {
   vec4  gl_Position;
@@ -183,6 +187,39 @@ uvec3 processPrimitive(const uint meshletId, const uint bucketId, const uint out
   return prim;
   }
 
+#if defined(MAT_MOTION)
+vec4 pullPrev4(uint i) {
+  return uintBitsToFloat(uvec4(instanceMemPrev[i], instanceMemPrev[i+1], instanceMemPrev[i+2], instanceMemPrev[i+3]));
+  }
+
+vec3 pullPrev3(uint i) {
+  return uintBitsToFloat(uvec3(instanceMemPrev[i], instanceMemPrev[i+1], instanceMemPrev[i+2]));
+  }
+
+// Same offsets as in the current frame: the previous copy of instance memory shares its layout.
+vec3 prevVertexPos(in Vertex v, uint bucketId, uint instanceId, uint vboOffset) {
+  const Instance obj  = pullInstance(instanceId);
+  const vec3     dpos = (obj.mat*vec4(v.normal,0))*obj.fatness;
+#if (MESH_TYPE==T_SKINING)
+  const uvec4 boneId = (v.boneId + uvec4(obj.animPtr))*16;
+  const vec3  t0 = (mat4(pullPrev4(boneId.x), pullPrev4(boneId.x+4), pullPrev4(boneId.x+8), pullPrev4(boneId.x+12))*vec4(v.pos0,1.0)).xyz;
+  const vec3  t1 = (mat4(pullPrev4(boneId.y), pullPrev4(boneId.y+4), pullPrev4(boneId.y+8), pullPrev4(boneId.y+12))*vec4(v.pos1,1.0)).xyz;
+  const vec3  t2 = (mat4(pullPrev4(boneId.z), pullPrev4(boneId.z+4), pullPrev4(boneId.z+8), pullPrev4(boneId.z+12))*vec4(v.pos2,1.0)).xyz;
+  const vec3  t3 = (mat4(pullPrev4(boneId.w), pullPrev4(boneId.w+4), pullPrev4(boneId.w+8), pullPrev4(boneId.w+12))*vec4(v.pos3,1.0)).xyz;
+  return (t0*v.weight.x + t1*v.weight.y + t2*v.weight.z + t3*v.weight.w) + dpos;
+#else
+  vec3 pos = v.pos;
+#if (MESH_TYPE==T_MORPH)
+  for(int i=0; i<MAX_MORPH_LAYERS; ++i)
+    pos += morphOffset(bucketId, obj.animPtr+i, vboOffset);
+#endif
+  const uint   i   = instanceId*16;
+  const mat4x3 mat = mat4x3(pullPrev3(i), pullPrev3(i+3), pullPrev3(i+6), pullPrev3(i+9));
+  return mat*vec4(pos,1.0) + dpos;
+#endif
+  }
+#endif
+
 vec4  processVertex(out Varyings var, uint instanceOffset, const uint meshletId, const uint bucketId, const uint laneID) {
   const uint vboOffset = meshletId * MaxVert + laneID;
 #if (MESH_TYPE==T_PFX)
@@ -191,10 +228,16 @@ vec4  processVertex(out Varyings var, uint instanceOffset, const uint meshletId,
   const Vertex vert = pullVertex(bucketId, vboOffset);
 #endif
 #if defined(VIRTUAL_SHADOW)
-  return processVertexVsm(var, vert, bucketId, instanceOffset, vboOffset, laneID);
+  const vec4 pos = processVertexVsm(var, vert, bucketId, instanceOffset, vboOffset, laneID);
 #else
-  return processVertex(var, vert, bucketId, instanceOffset, vboOffset);
+  const vec4 pos = processVertex(var, vert, bucketId, instanceOffset, vboOffset);
 #endif
+#if defined(MAT_MOTION)
+  // viewProjectLwcPrev is relative to the current camera position
+  const vec3 prevPos = prevVertexPos(vert, bucketId, instanceOffset, vboOffset);
+  var.clipPrev = scene.viewProjectLwcPrev*vec4(prevPos - scene.camPos, 1.0);
+#endif
+  return pos;
   }
 
 #if defined(GL_VERTEX_SHADER)
@@ -273,6 +316,9 @@ void meshShader(const uvec4 task) {
 #endif
 #if defined(MAT_NORMAL)
     shOut[laneID].normal.xyz = var.normal; // normal is vec3, applying the workaround
+#endif
+#if defined(MAT_MOTION)
+    shOut[laneID].clipPrev = var.clipPrev;
 #endif
     }
   }

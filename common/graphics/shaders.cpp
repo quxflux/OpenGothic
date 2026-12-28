@@ -105,7 +105,8 @@ void Shaders::compileKeyShaders() {
 void Shaders::compileShaders() noexcept {
   auto& device = Resources::device();
 
-  copyBuf   = computeShader("copy.comp.sprv");
+  copyBuf     = computeShader("copy.comp.sprv");
+  copyBufWide = computeShader("copy_wide.comp.sprv");
   copyImg   = computeShader("copy_img.comp.sprv");
   copy      = postEffect("copy");
 

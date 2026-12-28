@@ -130,10 +130,26 @@ bool InstanceStorage::commit(Encoder<CommandBuffer>& cmd, uint8_t fId) {
   const size_t dataSize = (dataCpu.size() + 0xFFF) & ~size_t(0xFFF);
   if(dataGpu.byteSize()!=dataSize) {
     Resources::recycle(std::move(dataGpu));
+    Resources::recycle(std::move(prevGpu));
     dataGpu = device.ssbo(BufferHeap::Device,Tempest::Uninitialized,dataSize);
+    prevGpu = device.ssbo(BufferHeap::Device,Tempest::Uninitialized,dataSize);
     dataGpu.update(dataCpu);
+    prevGpu.update(dataCpu);
+    prevStale = false;
     std::memset(durty.data(), 0, durty.size()*sizeof(uint32_t));
     return true;
+    }
+
+  if(prevStale) {
+    // last frame patched dataGpu: bring prevGpu to that state before patching again
+    const uint32_t stride = 65535 * 64;
+    cmd.setFramebuffer({});
+    cmd.setBinding(0, prevGpu);
+    cmd.setBinding(1, dataGpu);
+    cmd.setPushData(stride);
+    cmd.setPipeline(Shaders::inst().copyBufWide);
+    cmd.dispatchThreads(std::min<size_t>(dataSize / 16, stride));
+    prevStale = false;
     }
 
   patchBlock.clear();
@@ -203,6 +219,7 @@ bool InstanceStorage::commit(Encoder<CommandBuffer>& cmd, uint8_t fId) {
   cmd.setBinding(1, path);
   cmd.setPipeline(Shaders::inst().patch);
   cmd.dispatch(patchBlock.size());
+  prevStale = true;
   return false;
   }
 
@@ -283,6 +300,10 @@ bool InstanceStorage::realloc(Id& id, const size_t size) {
 
 const Tempest::StorageBuffer& InstanceStorage::ssbo() const {
   return dataGpu;
+  }
+
+const Tempest::StorageBuffer& InstanceStorage::ssboPrev() const {
+  return prevGpu;
   }
 
 void InstanceStorage::free(const Range& r) {

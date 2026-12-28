@@ -52,7 +52,7 @@ class Shaders {
     Tempest::RenderPipeline  ambientLight, ambientLightSsao, ambientLightSurf;
     Tempest::RenderPipeline  drawDbgNumber;
 
-    Tempest::ComputePipeline copyBuf;
+    Tempest::ComputePipeline copyBuf, copyBufWide;
     Tempest::ComputePipeline copyImg;
     Tempest::ComputePipeline patch;
     Tempest::RenderPipeline  copy, downscale;

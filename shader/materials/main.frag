@@ -28,6 +28,7 @@ layout(location = DEBUG_DRAW_LOC) in flat uint debugId;
 #if defined(GBUFFER)
 layout(location = 0) out vec4 outDiffuse;
 layout(location = 1) out uint outNormal;
+layout(location = 2) out vec2 outMotion;
 #elif defined(WATER)
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outDiffuse;
@@ -186,6 +187,12 @@ void mainGBuffer(vec4 t) {
   outDiffuse.a   = encodeHintBits();
   outNormal      = encodeNormal(shInp.normal);
   // outNormal      = vec4(flatNormal()*0.5 + vec3(0.5), 1.0);
+#if defined(MAT_MOTION)
+  const vec2 uv = gl_FragCoord.xy*scene.screenResInv - scene.jitter.xy*0.5;
+  outMotion = shInp.clipPrev.w > 0.0 ? (shInp.clipPrev.xy/shInp.clipPrev.w)*0.5 + 0.5 - uv : vec2(2.0);
+#else
+  outMotion = vec2(NoObjectMotion);
+#endif
 #if DEBUG_DRAW
   outDiffuse.rgb *= debugColor(debugId);
 #endif

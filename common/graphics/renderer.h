@@ -194,6 +194,7 @@ class Renderer final {
 
     Tempest::Attachment       gbufDiffuse;
     Tempest::Attachment       gbufNormal;
+    Tempest::Attachment       gbufMotion;
     Tempest::StorageImage     motionVectors;
 
     struct Shadow {

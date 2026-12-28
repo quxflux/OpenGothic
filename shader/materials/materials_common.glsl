@@ -47,6 +47,7 @@ const uint L_Morph      = 11;
 const uint L_SceneClr   = 12;
 const uint L_GDepth     = 13;
 const uint L_CmdOffsets = 14;
+const uint L_InstPrev   = 15;
 const uint L_VsmPages   = L_Shadow0;
 const uint L_VsmLights  = L_Shadow1;
 
@@ -81,6 +82,10 @@ const uint L_VsmLights  = L_Shadow1;
 #define MAT_COLOR 1
 #endif
 
+#if defined(GBUFFER) && defined(LVL_OBJECT)
+#define MAT_MOTION 1
+#endif
+
 #if defined(MAT_UV) || defined(MAT_NORMAL) || defined(MAT_POSITION) || defined(MAT_COLOR)
 #define MAT_VARYINGS 1
 #endif
@@ -104,6 +109,10 @@ struct Varyings {
 
 #if defined(MAT_COLOR)
   vec4 color;
+#endif
+
+#if defined(MAT_MOTION)
+  vec4 clipPrev;
 #endif
 
 #if !defined(MAT_VARYINGS)

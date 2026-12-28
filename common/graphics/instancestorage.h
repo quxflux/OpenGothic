@@ -52,6 +52,7 @@ class InstanceStorage {
     Id   alloc(const size_t size);
     bool realloc(Id& id, const size_t size);
     auto ssbo () const -> const Tempest::StorageBuffer&;
+    auto ssboPrev() const -> const Tempest::StorageBuffer&;
     bool commit(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t fId);
     void join();
 
@@ -74,6 +75,8 @@ class InstanceStorage {
     std::vector<Path>       patchBlock;
 
     Tempest::StorageBuffer  dataGpu;
+    Tempest::StorageBuffer  prevGpu; // dataGpu as of the previous frame, for motion vectors
+    bool                    prevStale = false;
     std::vector<uint8_t>    dataCpu;
 
     std::thread             uploadTh;

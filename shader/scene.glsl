@@ -42,6 +42,9 @@ struct SceneDesc {
   float probeGridBias;
   };
 
+// G-buffer motion marker: surface moves with the camera only, reconstruct from depth
+const float NoObjectMotion = 65536.0;
+
 struct LightSource {
   vec3  pos;
   float range;

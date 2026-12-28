@@ -450,6 +450,7 @@ void Renderer::resetViewport(Tempest::Size res, Tempest::Size fullRes) {
 
   gbufDiffuse   = device.attachment(TextureFormat::RGBA8,w,h);
   gbufNormal    = device.attachment(TextureFormat::R32U, w,h);
+  gbufMotion    = device.attachment(TextureFormat::RG32F, w,h);
   motionVectors = device.image2d(TextureFormat::RG32F, w,h);
 
   ssao     = decltype(ssao)();
@@ -1787,8 +1788,10 @@ void Renderer::drawSwr(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView&
 
 void Renderer::drawGBuffer(Encoder<CommandBuffer>& cmd, uint8_t fId, WorldView& view) {
   cmd.setDebugMarker("GBuffer");
-  cmd.setFramebuffer({{gbufDiffuse, Tempest::Vec4(), Tempest::Preserve},
-                      {gbufNormal,  Tempest::Vec4(), Tempest::Preserve}},
+  // 65536: NoObjectMotion, see scene.glsl
+  cmd.setFramebuffer({{gbufDiffuse, Tempest::Vec4(),        Tempest::Preserve},
+                      {gbufNormal,  Tempest::Vec4(),        Tempest::Preserve},
+                      {gbufMotion,  Tempest::Vec4(65536.f), Tempest::Preserve}},
                      {zbuffer, Tempest::Preserve, Tempest::Preserve});
   view.drawGBuffer(cmd,fId);
   }
@@ -1836,6 +1839,7 @@ void Renderer::drawMotionVectors(Encoder<CommandBuffer>& cmd, const WorldView& w
   cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(1, zbuffer, Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setBinding(2, motionVectors);
+  cmd.setBinding(3, gbufMotion, Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.cameraMotion);
   cmd.dispatchThreads(motionVectors.size());
   }

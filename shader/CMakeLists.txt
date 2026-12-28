@@ -281,6 +281,7 @@ add_shader(triangle_uv.vert          triangle.vert -DHAS_UV)
 add_shader(draw_dbg_number.frag      draw_dbg_number.frag)
 add_shader(copy.frag                 copy.frag)
 add_shader(copy.comp                 copy.comp)
+add_shader(copy_wide.comp            copy_wide.comp)
 add_shader(copy_img.comp             copy_img.comp)
 add_shader(patch.comp                patch.comp)
 
