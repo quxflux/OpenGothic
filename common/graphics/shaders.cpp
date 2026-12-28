@@ -227,6 +227,7 @@ void Shaders::compileShaders() noexcept {
 
   cameraMotion = computeShader("camera_motion.comp.sprv");
   taaResolve   = computeShader("taa.comp.sprv");
+  reactiveMask = computeShader("reactive_mask.comp.sprv");
   motionDbg    = postEffect("triangle_uv", "motion_dbg", RenderState::ZTestMode::Always);
   {
     auto sh = GothicShader::get("cmaa2_deferred_color_apply_2x2.vert.sprv");

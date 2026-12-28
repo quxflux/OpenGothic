@@ -390,6 +390,7 @@ add_shader(cmaa2_deferred_color_apply_2x2.frag     antialiasing/cmaa2/deferred_c
 add_shader(camera_motion.comp        temporal/camera_motion.comp)
 add_shader(motion_dbg.frag           temporal/motion_dbg.frag)
 add_shader(taa.comp                  temporal/taa.comp)
+add_shader(reactive_mask.comp        temporal/reactive_mask.comp)
 
 # virtual shadows
 add_shader(vsm_dbg.frag              virtual_shadow/vsm_direct_light.frag -DDEBUG)

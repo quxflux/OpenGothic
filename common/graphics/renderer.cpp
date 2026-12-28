@@ -452,6 +452,7 @@ void Renderer::resetViewport(Tempest::Size res, Tempest::Size fullRes) {
   gbufNormal    = device.attachment(TextureFormat::R32U, w,h);
   gbufMotion    = device.attachment(TextureFormat::RG32F, w,h);
   motionVectors = device.image2d(TextureFormat::RG32F, w,h);
+  reactiveMask  = device.image2d(TextureFormat::R8,    w,h);
 
   ssao     = decltype(ssao)();
   epipolar = decltype(epipolar)();
@@ -754,6 +755,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   drawSunMoon(cmd, wview);
   cmd.setDebugMarker("Translucent");
   wview.drawTranslucent(cmd, fId);
+  drawReactiveMask(cmd);
 
   //drawHashDbg(sceneLinear, cmd, wview);
   drawProbesDbg(cmd, wview);
@@ -1855,6 +1857,22 @@ void Renderer::drawMotionDbg(Encoder<CommandBuffer>& cmd) {
   cmd.draw(nullptr, 0, 3);
   }
 
+void Renderer::drawReactiveMask(Encoder<CommandBuffer>& cmd) {
+  if(!settings.taaEnabled)
+    return;
+
+  // sceneOpaque is only stashed when the depth format can be sampled
+  const uint32_t hasOpaque = Resources::device().properties().hasSamplerFormat(zBufferFormat) ? 1 : 0;
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("Reactive mask");
+  cmd.setPushData(hasOpaque);
+  cmd.setBinding(0, sceneLinear,  Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(1, sceneOpaque,  Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(2, reactiveMask);
+  cmd.setPipeline(shaders.reactiveMask);
+  cmd.dispatchThreads(reactiveMask.size());
+  }
+
 void Renderer::drawTaa(Encoder<CommandBuffer>& cmd) {
   if(!settings.taaEnabled)
     return;
@@ -1880,6 +1898,7 @@ void Renderer::drawTaa(Encoder<CommandBuffer>& cmd) {
   cmd.setBinding(2, motionVectors, Sampler::nearest (ClampMode::ClampToEdge));
   cmd.setBinding(3, prev,          Sampler::bilinear(ClampMode::ClampToEdge));
   cmd.setBinding(4, curr);
+  cmd.setBinding(5, reactiveMask,  Sampler::nearest (ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.taaResolve);
   cmd.dispatchThreads(curr.size());
 

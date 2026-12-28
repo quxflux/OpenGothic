@@ -120,6 +120,7 @@ class Renderer final {
     void drawMotionVectors(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawReactiveMask (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
 
@@ -196,6 +197,7 @@ class Renderer final {
     Tempest::Attachment       gbufNormal;
     Tempest::Attachment       gbufMotion;
     Tempest::StorageImage     motionVectors;
+    Tempest::StorageImage     reactiveMask;
 
     struct Shadow {
       Tempest::RenderPipeline* directLightPso = nullptr;

@@ -4,8 +4,9 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const float CurrentWeight = 0.1;
-const float ClipGamma     = 1.25;
+const float CurrentWeight  = 0.1;
+const float ReactiveWeight = 0.6;
+const float ClipGamma      = 1.25;
 
 layout(push_constant, std140) uniform Push {
   uint reset;
@@ -15,6 +16,7 @@ layout(binding = 1) uniform sampler2D depth;
 layout(binding = 2) uniform sampler2D motion;
 layout(binding = 3) uniform sampler2D history;
 layout(binding = 4, rgba16f) uniform writeonly image2D result;
+layout(binding = 5) uniform sampler2D reactive;
 
 vec3 rgb2ycocg(vec3 c) {
   return vec3( 0.25*c.r + 0.5*c.g + 0.25*c.b,
@@ -104,8 +106,9 @@ void main() {
   const vec3 hist  = clipAabb(rgb2ycocg(sampleHistory(prevUv, vec2(size))), mean - ClipGamma*sigma, mean + ClipGamma*sigma);
 
   // luminance weighting suppresses flicker from bright subpixel highlights
-  const float wc  = CurrentWeight      /(1.0 + current.x);
-  const float wh  = (1.0-CurrentWeight)/(1.0 + hist.x);
+  const float alpha = mix(CurrentWeight, ReactiveWeight, texelFetch(reactive, frag, 0).r);
+  const float wc    = alpha      /(1.0 + current.x);
+  const float wh    = (1.0-alpha)/(1.0 + hist.x);
   const vec3  ret = (current*wc + hist*wh)/(wc + wh);
   imageStore(result, frag, vec4(max(ycocg2rgb(ret), vec3(0)), 1));
   }

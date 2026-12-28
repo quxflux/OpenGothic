@@ -1,0 +1,30 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant, std430) uniform Push {
+  uint hasOpaque;
+  } push;
+layout(binding = 0) uniform sampler2D sceneColor;
+layout(binding = 1) uniform sampler2D sceneOpaque;
+layout(binding = 2, r8) uniform writeonly image2D reactive;
+
+// Water, particles and other translucents have no motion vectors of their own:
+// flag pixels where they changed the opaque scene, so TAA trusts the current frame there.
+void main() {
+  const ivec2 size = imageSize(reactive);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  float r = 0;
+  if(push.hasOpaque!=0) {
+    const vec3  c    = texelFetch(sceneColor,  frag, 0).rgb;
+    const vec3  o    = texelFetch(sceneOpaque, frag, 0).rgb;
+    const vec3  d    = abs(c - o);
+    const vec3  m    = max(c, o);
+    const float diff = max(d.r, max(d.g, d.b))/(max(m.r, max(m.g, m.b)) + 1e-3);
+    r = smoothstep(0.02, 0.25, diff);
+    }
+  imageStore(reactive, frag, vec4(r));
+  }
