@@ -157,6 +157,11 @@ CommandLine::CommandLine(int argc, const char** argv) {
           }
         }
       }
+    else if(arg=="-taa") {
+      ++i;
+      if(i<argc)
+        taa = boolArg(argv[i]);
+      }
     else if(arg=="-gi") {
       ++i;
       if(i<argc) {

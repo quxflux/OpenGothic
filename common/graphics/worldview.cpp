@@ -37,7 +37,7 @@ bool WorldView::isInPfxRange(const Vec3& pos) const {
   return pfxGroup.isInPfxRange(pos);
   }
 
-void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t fId) {
+void WorldView::preFrameUpdate(const Camera& camera, const Tempest::Vec2& jitter, uint64_t tickCount, uint8_t fId) {
   const auto ldir = gSky.sunLight().dir();
   Tempest::Matrix4x4 shadow   [Resources::ShadowLayers];
   Tempest::Matrix4x4 shadowLwc[Resources::ShadowLayers];
@@ -46,6 +46,7 @@ void WorldView::preFrameUpdate(const Camera& camera, uint64_t tickCount, uint8_t
     shadowLwc[i] = camera.viewShadowLwc(ldir,i);
     }
 
+  sGlobal.setJitter(jitter);
   sGlobal.setViewProject(camera.view(),camera.projective(),camera.zNear(),camera.zFar(),shadow);
   sGlobal.setViewLwc(camera.viewLwc(),camera.projective(),camera.originLwc(),shadowLwc);
   sGlobal.setViewVsm(camera.viewShadowVsm(ldir), camera.viewShadowVsmLwc(ldir));

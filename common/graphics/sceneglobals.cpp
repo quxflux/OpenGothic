@@ -15,6 +15,13 @@ static uint32_t nextPot(uint32_t x) {
   return x;
   }
 
+static Tempest::Matrix4x4 jitterProjection(const Tempest::Matrix4x4& proj, const Tempest::Vec2& ndc) {
+  auto m = Tempest::Matrix4x4::mkIdentity();
+  m.translate(ndc.x, ndc.y, 0);
+  m.mul(proj);
+  return m;
+  }
+
 SceneGlobals::SceneGlobals() {
   auto& device = Resources::device();
 
@@ -59,18 +66,25 @@ bool SceneGlobals::isShadowView(VisCamera v) {
   return false;
   }
 
+void SceneGlobals::setJitter(const Tempest::Vec2& ndc) {
+  uboGlobalCpu.jitter = Tempest::Vec4(ndc.x, ndc.y, jitter.x, jitter.y);
+  jitter              = ndc;
+  }
+
 void SceneGlobals::setViewProject(const Tempest::Matrix4x4& v, const Tempest::Matrix4x4& p,
                                   float zNear, float zFar,
                                   const Tempest::Matrix4x4* sh) {
+  const auto pj = jitterProjection(p, jitter);
+
   view = v;
   proj = p;
 
-  auto vp = p;
+  auto vp = pj;
   vp.mul(v);
 
   uboGlobalCpu.view           = v;
-  uboGlobalCpu.project        = p;
-  uboGlobalCpu.projectInv     = p;
+  uboGlobalCpu.project        = pj;
+  uboGlobalCpu.projectInv     = pj;
   uboGlobalCpu.projectInv.inverse();
   uboGlobalCpu.viewProject    = vp;
   uboGlobalCpu.viewProjectInv = vp;
@@ -123,7 +137,8 @@ void SceneGlobals::setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Mat
   prevOriginLwc   = origin;
   hasPrevView     = true;
 
-  auto m = vp;
+  auto m = jitterProjection(proj, jitter);
+  m.mul(viewLwc);
   m.inverse();
   uboGlobalCpu.viewProjectLwcInv = m;
   for(size_t i=0; i<Resources::ShadowLayers; ++i)
@@ -278,14 +293,11 @@ const Tempest::Vec3 SceneGlobals::clipInfo() const {
   }
 
 const Tempest::Matrix4x4 SceneGlobals::viewProjectLwc() const {
-  auto m = proj;
+  auto m = jitterProjection(proj, jitter);
   m.mul(viewLwc);
   return m;
   }
 
 const Tempest::Matrix4x4 SceneGlobals::viewProjectLwcInv() const {
-  auto m = proj;
-  m.mul(viewLwc);
-  m.inverse();
-  return m;
+  return uboGlobalCpu.viewProjectLwcInv;
   }

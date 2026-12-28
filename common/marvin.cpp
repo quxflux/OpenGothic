@@ -151,6 +151,7 @@ Marvin::Marvin() {
     {"toggle rtsm",                C_ToggleRtsm},
     {"toggle pathtrace",           C_TogglePathtrace},
     {"toggle motionvectors",       C_ToggleMotionDbg},
+    {"toggle taa",                 C_ToggleTaa},
     };
   }
 
@@ -479,6 +480,9 @@ bool Marvin::exec(std::string_view v) {
       return true;
     case C_ToggleMotionDbg:
       Gothic::inst().toggleMotionDbg();
+      return true;
+    case C_ToggleTaa:
+      Gothic::inst().toggleTaa();
       return true;
     }
 

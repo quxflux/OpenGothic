@@ -9,6 +9,7 @@
 #include "ui/inventorymenu.h"
 #include "ui/videowidget.h"
 #include "camera.h"
+#include "commandline.h"
 #include "gothic.h"
 #include "utils/string_frm.h"
 
@@ -41,6 +42,21 @@ static Size tileCount(Size sz, int s) {
   sz.w = (sz.w+s-1)/s;
   sz.h = (sz.h+s-1)/s;
   return sz;
+  }
+
+static float halton(uint32_t i, uint32_t base) {
+  float f = 1, r = 0;
+  for(; i>0; i/=base) {
+    f /= float(base);
+    r += f * float(i % base);
+    }
+  return r;
+  }
+
+// Halton(2,3) subpixel offset in NDC; 8 samples are enough for a 0.1 history weight
+static Vec2 taaJitter(uint32_t frame, Size res) {
+  const uint32_t i = frame % 8 + 1;
+  return Vec2((halton(i, 2) - 0.5f) * 2.f / float(res.w), (halton(i, 3) - 0.5f) * 2.f / float(res.h));
   }
 
 Renderer::Renderer() {
@@ -87,6 +103,8 @@ Renderer::Renderer() {
 
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
   Gothic::inst().toggleMotionDbg.bind(this, &Renderer::toggleMotionDbg);
+  Gothic::inst().toggleTaa      .bind(this, &Renderer::toggleTaa);
+  settings.taaEnabled = CommandLine::inst().isTaa();
 
   settings.giMethod     = Shaders::options().doGi;
   settings.shadowMethod = Shaders::options().doShadows;
@@ -245,7 +263,13 @@ void Renderer::toggleMotionDbg() {
   settings.motionDbgEnabled = !settings.motionDbgEnabled;
   }
 
+void Renderer::toggleTaa() {
+  settings.taaEnabled = !settings.taaEnabled;
+  taa.reset           = true;
+  }
+
 void Renderer::onWorldChanged() {
+  taa.reset = true;
   microrendering.frame = 0;
   Resources::recycle(std::move(microrendering.surfels));
   Resources::recycle(std::move(microrendering.surfelBins));
@@ -669,7 +693,8 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   prepareUniforms(wview);
-  wview.preFrameUpdate(camera, tickCount, fId);
+  const auto jitter = settings.taaEnabled ? taaJitter(taa.frame, res) : Vec2();
+  wview.preFrameUpdate(camera, jitter, tickCount, fId);
   wview.prepareGlobals(cmd,fId);
 
   if(settings.pathTraceEnabled) {
@@ -757,9 +782,10 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   drawMotionVectors(cmd, wview);
+  drawTaa(cmd);
   drawMotionDbg(cmd);
 
-  if(settings.aaEnabled) {
+  if(settings.aaEnabled && !settings.taaEnabled) {
     cmd.setDebugMarker("CMAA2 & Tonemapping");
     drawCMAA2(result, cmd, wview);
     } else {
@@ -1802,7 +1828,7 @@ void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wvi
   }
 
 void Renderer::drawMotionVectors(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  if(!settings.motionDbgEnabled)
+  if(!settings.motionDbgEnabled && !settings.taaEnabled)
     return;
 
   cmd.setFramebuffer({});
@@ -1823,6 +1849,43 @@ void Renderer::drawMotionDbg(Encoder<CommandBuffer>& cmd) {
   cmd.setBinding(0, motionVectors, Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.motionDbg);
   cmd.draw(nullptr, 0, 3);
+  }
+
+void Renderer::drawTaa(Encoder<CommandBuffer>& cmd) {
+  if(!settings.taaEnabled)
+    return;
+
+  auto& device = Resources::device();
+  if(taa.history[0].size()!=sceneLinear.size()) {
+    for(auto& h:taa.history) {
+      Resources::recycle(std::move(h));
+      h = device.image2d(TextureFormat::RGBA16F, sceneLinear.size());
+      }
+    taa.reset = true;
+    }
+
+  auto& prev = taa.history[(taa.frame + 1) % 2];
+  auto& curr = taa.history[taa.frame % 2];
+
+  const uint32_t reset = taa.reset ? 1 : 0;
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("TAA");
+  cmd.setPushData(reset);
+  cmd.setBinding(0, sceneLinear,   Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(1, zbuffer,       Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(2, motionVectors, Sampler::nearest (ClampMode::ClampToEdge));
+  cmd.setBinding(3, prev,          Sampler::bilinear(ClampMode::ClampToEdge));
+  cmd.setBinding(4, curr);
+  cmd.setPipeline(shaders.taaResolve);
+  cmd.dispatchThreads(curr.size());
+
+  cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}});
+  cmd.setBinding(0, curr, Sampler::nearest());
+  cmd.setPipeline(shaders.copy);
+  cmd.draw(nullptr, 0, 3);
+
+  taa.reset = false;
+  taa.frame++;
   }
 
 void Renderer::drawUnderwater(Encoder<CommandBuffer>& cmd, const WorldView& wview) {

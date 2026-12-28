@@ -38,6 +38,7 @@ struct SceneDesc {
   ivec2 screenRes;
   vec4  cloudsDir;
   mat4  viewProjectLwcPrev;
+  vec4  jitter;
   float probeGridBias;
   };
 

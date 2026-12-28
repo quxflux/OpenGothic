@@ -68,6 +68,7 @@ class Marvin {
       C_ToggleRtsm,
       C_TogglePathtrace,
       C_ToggleMotionDbg,
+      C_ToggleTaa,
       };
 
     struct Cmd {

@@ -86,7 +86,7 @@ class Shaders {
     Tempest::RenderPipeline  cmaa2DeferredColorApply2x2;
 
     // Temporal
-    Tempest::ComputePipeline cameraMotion;
+    Tempest::ComputePipeline cameraMotion, taaResolve;
     Tempest::RenderPipeline  motionDbg;
 
     // HiZ

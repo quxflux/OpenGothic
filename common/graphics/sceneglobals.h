@@ -27,6 +27,7 @@ class SceneGlobals final {
 
     static bool isShadowView(VisCamera v);
 
+    void setJitter(const Tempest::Vec2& ndc);
     void setViewProject(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj,
                         float zNear, float zFar,
                         const Tempest::Matrix4x4 *sh);
@@ -120,6 +121,7 @@ class SceneGlobals final {
       Tempest::Point                  screenRes = {};
       Tempest::Vec2                   cloudsDir[2] = {};
       Tempest::Matrix4x4              viewProjectLwcPrev;
+      Tempest::Vec4                   jitter;
 
       float                           probeGridBias = 3;
       };
@@ -140,5 +142,6 @@ class SceneGlobals final {
     Tempest::Matrix4x4                prevViewProjLwc;
     Tempest::Vec3                     prevOriginLwc;
     bool                              hasPrevView = false;
+    Tempest::Vec2                     jitter;
   };
 

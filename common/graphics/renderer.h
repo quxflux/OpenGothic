@@ -119,6 +119,7 @@ class Renderer final {
     void drawFog          (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionVectors(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
 
@@ -145,6 +146,7 @@ class Renderer final {
     void toggleRtsm();
     void togglePathtrace();
     void toggleMotionDbg();
+    void toggleTaa();
 
     struct Settings {
       const uint32_t shadowResolution   = 2048;
@@ -152,6 +154,7 @@ class Renderer final {
       bool           swrtEnabled        = false;
       bool           pathTraceEnabled   = false;
       bool           motionDbgEnabled   = false;
+      bool           taaEnabled         = false;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
@@ -290,6 +293,12 @@ class Renderer final {
       uint32_t                  numFrames = 0;
       Tempest::Matrix4x4        mvpLast;
       } pt;
+
+    struct {
+      Tempest::StorageImage     history[2];
+      uint32_t                  frame = 0;
+      bool                      reset = true;
+      } taa;
 
     struct {
       Tempest::StorageBuffer    epipoles;
