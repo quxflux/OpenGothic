@@ -178,6 +178,15 @@ endif()
 include_directories(lib/bullet3/src)
 target_link_libraries(${PROJECT_NAME} BulletDynamics BulletCollision LinearMath)
 
+# per texture reflection properties, read from the working directory
+add_custom_command(
+    OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/opengothic/materials.json
+    DEPENDS ${CMAKE_SOURCE_DIR}/data/materials.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_SOURCE_DIR}/data/materials.json
+    ${CMAKE_CURRENT_BINARY_DIR}/opengothic/materials.json)
+add_custom_target(materials ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/opengothic/materials.json)
+
 # script for launching in binary directory
 if(WIN32)
     add_custom_command(
@@ -231,3 +240,4 @@ endif()
 
 # installation
 install(TARGETS Gothic2Notr Spacer DESTINATION bin)
+install(FILES data/materials.json DESTINATION bin)

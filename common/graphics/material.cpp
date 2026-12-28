@@ -1,15 +1,100 @@
 #include "material.h"
 
+#include <Tempest/Log>
+
+#include <rapidjson/document.h>
+#include <rapidjson/error/en.h>
+
 #include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <sstream>
+#include <unordered_map>
 
 #include "utils/parser.h"
+#include "commandline.h"
 #include "resources.h"
 
 using namespace Tempest;
 
+struct ReflectionOverride {
+  float reflectivity = 0;
+  float roughness    = 0.4f;
+  bool  metal        = false;
+  };
+
+struct ReflectionTable {
+  std::unordered_map<std::string,ReflectionOverride>       exact;
+  std::vector<std::pair<std::string,ReflectionOverride>>   wildcard;
+  };
+
 static Tempest::Color toColor(zenkit::Color v) {
   Tempest::Color c(float(v.r)/255.f, float(v.g)/255.f, float(v.b)/255.f, float(v.a)/255.f);
   return c;
+  }
+
+static std::string textureKey(std::string_view texture) {
+  std::string key = std::string(texture.substr(0, texture.rfind('.')));
+  for(auto& c:key)
+    c = char(std::toupper(c));
+  return key;
+  }
+
+static bool matchWildcard(std::string_view pattern, std::string_view name) {
+  const size_t star = pattern.find('*');
+  const auto   pre  = pattern.substr(0, star);
+  const auto   post = pattern.substr(star+1);
+  return name.size()>=pre.size()+post.size() && name.starts_with(pre) && name.ends_with(post);
+  }
+
+// materials.json: per texture reflection properties, see data/materials.json
+static ReflectionTable loadReflectionTable() {
+  ReflectionTable ret;
+  const auto    path = CommandLine::inst().materialsFile();
+  std::ifstream fin{std::string(path.empty() ? "materials.json" : path)};
+  if(!fin)
+    return ret;
+
+  std::stringstream text;
+  text << fin.rdbuf();
+  rapidjson::Document doc;
+  doc.Parse(text.str().c_str());
+  if(doc.HasParseError()) {
+    Log::e("materials.json: ", rapidjson::GetParseError_En(doc.GetParseError()), " at ", doc.GetErrorOffset());
+    return ret;
+    }
+  if(!doc.IsObject() || !doc.HasMember("textures") || !doc["textures"].IsObject())
+    return ret;
+
+  for(auto& i:doc["textures"].GetObject()) {
+    if(!i.value.IsObject())
+      continue;
+    ReflectionOverride r;
+    if(i.value.HasMember("reflectivity") && i.value["reflectivity"].IsNumber())
+      r.reflectivity = std::clamp(i.value["reflectivity"].GetFloat(), 0.f, 1.f);
+    if(i.value.HasMember("roughness") && i.value["roughness"].IsNumber())
+      r.roughness = std::clamp(i.value["roughness"].GetFloat(), 0.f, 1.f);
+    if(i.value.HasMember("metal") && i.value["metal"].IsBool())
+      r.metal = i.value["metal"].GetBool();
+
+    auto key = textureKey(i.name.GetString());
+    if(key.find('*')!=std::string::npos)
+      ret.wildcard.emplace_back(std::move(key), r); else
+      ret.exact[std::move(key)] = r;
+    }
+  Log::i("materials.json: ", ret.exact.size() + ret.wildcard.size(), " entries");
+  return ret;
+  }
+
+static const ReflectionOverride* findReflectionOverride(std::string_view texture) {
+  static const ReflectionTable table = loadReflectionTable();
+  const auto key = textureKey(texture);
+  if(auto it = table.exact.find(key); it!=table.exact.end())
+    return &it->second;
+  for(auto& [pattern, r]:table.wildcard)
+    if(matchWildcard(pattern, key))
+      return &r;
+  return nullptr;
   }
 
 Material::Material(const zenkit::Material& m, bool enableAlphaTest) {
@@ -53,6 +138,11 @@ Material::Material(const zenkit::Material& m, bool enableAlphaTest) {
     envMapping = 0.5f;
     roughness  = 0.4f;
     metal      = true;
+    }
+  if(auto r = findReflectionOverride(m.texture)) {
+    envMapping = r->reflectivity;
+    roughness  = r->roughness;
+    metal      = r->metal;
     }
   }
 

@@ -52,6 +52,7 @@ class CommandLine {
     std::string_view    defaultSave()       const { return saveDef;      }
     std::string_view    captureScript()     const { return capture;      }
     std::u16string_view normalMapsDir()     const { return normalMaps;   }
+    std::string_view    materialsFile()     const { return materials;    }
 
     std::string         wrldDef;
 
@@ -65,6 +66,7 @@ class CommandLine {
     std::string         saveDef;
     std::string         capture;
     std::u16string      normalMaps;
+    std::string         materials;
     bool                devmode       = false;
     bool                noMenu        = false;
     Benchmark           isBenchmark   = Benchmark::None;

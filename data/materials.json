@@ -1,0 +1,59 @@
+{
+  "_comment": [
+    "Reflection properties per texture, overriding what OpenGothic derives from the original materials",
+    "(environment mapping strength and the METAL material group).",
+    "Keys: texture name without extension, upper case; a single '*' matches any text, exact names win.",
+    "reflectivity: 0..1 (0 disables reflections), roughness: 0..1, metal: tints the reflection with the texture colour."
+  ],
+  "textures": {
+    "NW_HARBOUR_WOODENGATE_01":          { "reflectivity": 0.0 },
+
+    "NW_CITY_TEMPLEGOLD_01":             { "reflectivity": 0.75, "roughness": 0.15, "metal": true },
+    "GOLD":                              { "reflectivity": 0.75, "roughness": 0.15, "metal": true },
+    "IT_GOLD_01":                        { "reflectivity": 0.75, "roughness": 0.15, "metal": true },
+    "OTWAGOLD":                          { "reflectivity": 0.75, "roughness": 0.15, "metal": true },
+    "ITAM_CHAIN_01":                     { "reflectivity": 0.75, "roughness": 0.15, "metal": true },
+
+    "ITFLAMEDBLADE":                     { "reflectivity": 0.5,  "roughness": 0.15, "metal": true },
+    "ITMELEEBLADES":                     { "reflectivity": 0.5,  "roughness": 0.15, "metal": true },
+
+    "HELMDHT2":                          { "reflectivity": 0.5,  "roughness": 0.15, "metal": true },
+    "HELMDHT2GITTER":                    { "reflectivity": 0.5,  "roughness": 0.15, "metal": true },
+    "HELMDRGH_V1":                       { "reflectivity": 0.5,  "roughness": 0.15, "metal": true },
+    "HUM_DHT_ARMOR_V0":                  { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "HUM_DHT2S_ARMOR":                   { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "HUM_EBRM1_ARMOR_V0":                { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "HUM_EBRM2_ARMOR_V0":                { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "ARMOR_BLOODWYN":                    { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "ARMOR_THORUS":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "HUM_GRDL1_ARMOR_V0":                { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+    "HUM_GRDL2_ARMOR_V0":                { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+    "HUM_GRDM_ARMOR_V0":                 { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+    "ARMOR_SLD_H":                       { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+    "ARMOR_SLD_M":                       { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+    "ARMOR_RAVEN":                       { "reflectivity": 0.25, "roughness": 0.4,  "metal": true },
+
+    "MOMEMETALS01":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "MOMEMETALS02":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "MOMEMETALS03":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "MOMEKETTLE01":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "OTDOMETALSTRIPES01":                { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "OTREGITTER01":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "OTREGITTER02":                      { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "NW_CITY_FACHWERKBASEMENT_CHAIN_01": { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "NW_MISC_OILLAMP_01":                { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "NW_MISC_OILLAMP_02":                { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "OBJ_CITY_STREETLAMP_02":            { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+    "OBJ_CITY_DECO_SHIELD_01":           { "reflectivity": 0.5,  "roughness": 0.4,  "metal": true },
+
+    "NW_CITY_TEMPLEMARBLE_01":           { "reflectivity": 0.5,  "roughness": 0.15, "metal": false },
+    "NW_CITY_TEMPLEMARBLE_02":           { "reflectivity": 0.5,  "roughness": 0.15, "metal": false },
+    "MOSTMARMOR01":                      { "reflectivity": 0.5,  "roughness": 0.15, "metal": false },
+
+    "ERZ":                               { "reflectivity": 0.5,  "roughness": 0.15, "metal": false },
+    "NW_SEQ_NATURE_CRYSTAL_01":          { "reflectivity": 0.75, "roughness": 0.15, "metal": false },
+    "NW_SEQ_NATURE_CRYSTAL_02":          { "reflectivity": 0.75, "roughness": 0.15, "metal": false },
+    "NW_SEQ_NATURE_CRYSTAL_ROSE_01":     { "reflectivity": 0.75, "roughness": 0.15, "metal": false },
+    "NW_SEQ_NATURE_CRYSTAL_ROSE_02":     { "reflectivity": 0.75, "roughness": 0.15, "metal": false }
+  }
+}

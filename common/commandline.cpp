@@ -162,6 +162,12 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         taa = boolArg(argv[i]);
       }
+    else if(arg=="-materials") {
+      // reflection properties per texture, defaults to materials.json in the working directory
+      ++i;
+      if(i<argc)
+        materials = argv[i];
+      }
     else if(arg=="-normalmaps") {
       // extra GD3D11 style normal map folder, searched before the game's own
       ++i;
