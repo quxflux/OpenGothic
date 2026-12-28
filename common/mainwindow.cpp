@@ -1446,6 +1446,10 @@ void MainWindow::tickCapture() {
         Log::e("capture: command failed \"", arg, "\"");
       continue;
       }
+    if(cmd=="fps") {
+      Log::i("capture: fps ", fps.get());
+      continue;
+      }
     if(cmd=="waypoints") {
       // log waypoint names containing the argument: the filter rejects all, so it sees every point
       Gothic::inst().world()->findWayPoint(Vec3(), [&arg](const WayPoint& wp) {

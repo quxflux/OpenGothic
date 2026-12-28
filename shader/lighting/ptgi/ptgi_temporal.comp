@@ -1,0 +1,67 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float MaxSamples = 32.0;
+
+layout(push_constant, std430) uniform Push {
+  uint reset;
+  } push;
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1) uniform sampler2D trace;
+layout(binding = 2) uniform sampler2D depth;
+layout(binding = 3) uniform sampler2D objectMotion;
+layout(binding = 4) uniform sampler2D history;
+layout(binding = 5) uniform sampler2D historyDepth;
+layout(binding = 6, rgba16f) uniform writeonly image2D result;
+layout(binding = 7, r32f)    uniform writeonly image2D resultDepth;
+
+// Accumulates the noisy one ray per texel estimate over frames: rgb - radiance, a - number of samples.
+// History is reprojected with the previous camera (or the object's own motion) and kept only where the
+// depth found there matches the depth this surface had in the previous frame.
+void main() {
+  const ivec2 size = imageSize(result);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const vec4 cur = texelFetch(trace, frag, 0);
+  if(cur.a<0.0) {
+    imageStore(result,      frag, vec4(0));
+    imageStore(resultDepth, frag, vec4(-1));
+    return;
+    }
+
+  // reproject the centre of the 2x2 footprint
+  const ivec2 full = textureSize(depth, 0);
+  const ivec2 p    = min(frag*2 + 1, full - 1);
+  const float z    = texelFetch(depth, p, 0).r;
+  const float d    = linearDepth(z, scene.clipInfo);
+  const vec2  uv   = (vec2(p) + 0.5)/vec2(full);
+  const vec4  pos  = scene.viewProjectLwcInv*vec4(uv*2.0 - 1.0, z, 1.0);
+  const vec4  prev = scene.viewProjectLwcPrev*pos;
+
+  const vec2 obj      = texelFetch(objectMotion, p, 0).xy;
+  const vec2 prevUv   = obj.x!=NoObjectMotion ? uv + obj : (prev.xy/prev.w)*0.5 + 0.5;
+  const float expectD = obj.x!=NoObjectMotion ? d : prev.w/pos.w;
+
+  vec3  hist  = cur.rgb;
+  float count = 1.0;
+  if(push.reset==0 && prev.w>0.0 && all(greaterThanEqual(prevUv, vec2(0))) && all(lessThan(prevUv, vec2(1)))) {
+    const ivec2 hp = ivec2(prevUv*vec2(size));
+    const float hd = texelFetch(historyDepth, hp, 0).r;
+    if(hd>0.0 && abs(hd - expectD) < 0.05*expectD) {
+      const vec4 h = texelFetch(history, hp, 0);
+      count = min(h.a + 1.0, MaxSamples);
+      hist  = h.rgb;
+      }
+    }
+
+  imageStore(result,      frag, vec4(mix(hist, cur.rgb, 1.0/count), count));
+  imageStore(resultDepth, frag, vec4(d));
+  }

@@ -555,5 +555,6 @@ enum class GiMethod : uint8_t {
   Probes,
   IrrC,
   Microrendering,
+  PathTraced,
   Count
   };

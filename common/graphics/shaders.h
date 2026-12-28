@@ -46,9 +46,12 @@ class Shaders {
     static bool isGi1Supported();
     static bool isGi2Supported();
     static bool isGi3Supported();
+    static bool isPathTracedGiSupported();
 
     Tempest::RenderPipeline  lights, lightsRq, lightsVsm;
     Tempest::RenderPipeline  directLight,  directLightSh, directLightRq;
+    Tempest::RenderPipeline  ambientLightPtgi;
+    Tempest::ComputePipeline ptgiTrace, ptgiTemporal, ptgiDenoise;
     Tempest::RenderPipeline  ambientLight, ambientLightSsao, ambientLightSurf;
     Tempest::RenderPipeline  drawDbgNumber;
 

@@ -1,0 +1,54 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant, std430) uniform Push {
+  int step;
+  } push;
+layout(binding = 0) uniform sampler2D  src;
+layout(binding = 1) uniform sampler2D  srcDepth;
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3, rgba16f) uniform writeonly image2D result;
+
+// One a-trous pass (step 1, 2, 4): 3x3 B-spline taps spread by the step, stopped at depth and normal edges.
+// Texels with few accumulated samples are blurred more, converged ones keep their detail.
+void main() {
+  const ivec2 size = imageSize(result);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const vec4  c  = texelFetch(src, frag, 0);
+  const float dc = texelFetch(srcDepth, frag, 0).r;
+  if(dc<=0.0) {
+    imageStore(result, frag, c);
+    return;
+    }
+
+  const ivec2 full = textureSize(gbufNormal, 0);
+  const vec3  nc   = normalFetch(gbufNormal, min(frag*2 + 1, full - 1));
+  const float conv = clamp(c.a/32.0, 0.0, 1.0);
+  const float kern[3] = float[3](0.25, 0.5, 0.25);
+
+  vec3  sum  = vec3(0);
+  float wsum = 0.0;
+  for(int y = -1; y <= 1; ++y)
+    for(int x = -1; x <= 1; ++x) {
+      const ivec2 q  = clamp(frag + ivec2(x, y)*push.step, ivec2(0), size - 1);
+      const float dq = texelFetch(srcDepth, q, 0).r;
+      if(dq<=0.0)
+        continue;
+      const vec3  nq = normalFetch(gbufNormal, min(q*2 + 1, full - 1));
+      const float wz = exp(-abs(dq - dc)/(0.02*dc*float(push.step)));
+      const float wn = pow(max(dot(nc, nq), 0.0), 16.0);
+      const float wk = (x==0 && y==0) ? 1.0 : (1.0 - 0.75*conv);
+      const float w  = kern[x+1]*kern[y+1]*wz*wn*wk;
+      sum  += texelFetch(src, q, 0).rgb*w;
+      wsum += w;
+      }
+  imageStore(result, frag, vec4(sum/max(wsum, 1e-5), c.a));
+  }

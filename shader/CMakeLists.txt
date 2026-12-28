@@ -241,6 +241,7 @@ add_shader(direct_light_vsm.frag     virtual_shadow/vsm_direct_light.frag)
 add_shader(ambient_light.frag        lighting/ambient_light.frag)
 add_shader(ambient_light_ssao.frag   lighting/ambient_light.frag -DSSAO)
 add_shader(ambient_light_surf.frag   lighting/ambient_light.frag -DSSAO -DSURFEL_GI)
+add_shader(ambient_light_ptgi.frag   lighting/ambient_light.frag -DPATH_TRACED_GI)
 
 add_shader(light.vert                lighting/light.vert)
 add_shader(light.frag                lighting/light.frag)
@@ -398,6 +399,11 @@ add_shader(cmaa2_edges_color2x2_quality_1.comp     antialiasing/cmaa2/edge_color
 add_shader(cmaa2_process_candidates.comp           antialiasing/cmaa2/process_candidates.comp)
 add_shader(cmaa2_deferred_color_apply_2x2.vert     antialiasing/cmaa2/deferred_color_apply_2x2.vert)
 add_shader(cmaa2_deferred_color_apply_2x2.frag     antialiasing/cmaa2/deferred_color_apply_2x2.frag)
+
+# path traced GI
+add_shader(ptgi_trace.comp           lighting/ptgi/ptgi_trace.comp -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(ptgi_temporal.comp        lighting/ptgi/ptgi_temporal.comp)
+add_shader(ptgi_denoise.comp         lighting/ptgi/ptgi_denoise.comp)
 
 # ray traced reflections
 add_shader(rt_reflect.comp           lighting/reflections/rt_reflect.comp -DRAY_QUERY -DRAY_QUERY_AT)

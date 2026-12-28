@@ -188,6 +188,9 @@ void Renderer::setupSettings() {
   else if(gi==GiMethod::Microrendering && Shaders::isGi3Supported()) {
     settings.giMethod = GiMethod::Microrendering;
     }
+  else if(gi==GiMethod::PathTraced && Shaders::isPathTracedGiSupported()) {
+    settings.giMethod = GiMethod::PathTraced;
+    }
   else {
     settings.giMethod = GiMethod::None;
     }
@@ -293,6 +296,9 @@ bool Renderer::isRtReflections() const {
   }
 
 void Renderer::onWorldChanged() {
+  taa.reset  = true;
+  rtr.reset  = true;
+  ptgi.reset = true;
   taa.reset = true;
   rtr.reset = true;
   microrendering.frame = 0;
@@ -333,7 +339,7 @@ bool Renderer::requiresRtScene() const {
 
   if(settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
     return true;
-  if(isRtReflections())
+  if(isRtReflections() || settings.giMethod==GiMethod::PathTraced)
     return true;
   if(settings.shadowMethod==ShadowMethod::ShadowMap || lights.directLightPso==&shaders.lightsRq)
     return true;
@@ -345,7 +351,7 @@ bool Renderer::requiresLightsTree() const {
     return false;
   if(settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering)
     return true;
-  return settings.pathTraceEnabled;
+  return settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced;
   }
 
 StorageImage& Renderer::usesImage3d(Tempest::StorageImage& ret, Tempest::TextureFormat frm, uint32_t w, uint32_t h, uint32_t d, bool mips) {
@@ -761,6 +767,8 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   prepareGi  (cmd, wview);
   prepareMicrorendering(cmd, wview);
   prepareSurfels(cmd, wview);
+  if(settings.giMethod==GiMethod::PathTraced)
+    drawPathTracedGi(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   drawShadowResolve(cmd, wview);
@@ -1958,6 +1966,85 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   rtr.reset = false;
   }
 
+void Renderer::drawPathTracedGi(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  auto& device = Resources::device();
+  auto& scene  = wview.sceneGlobals();
+  // pipelines compile in the background, tlas and lights tree are built on demand
+  if(shaders.ptgiTrace.isEmpty() || scene.rtScene.tlas.isEmpty() || lightsTree.tree.isEmpty())
+    return;
+
+  const Size sz = Size((zbuffer.w()+1)/2, (zbuffer.h()+1)/2);
+  if(ptgi.trace.size()!=sz) {
+    auto realloc = [&](StorageImage& img, TextureFormat frm) {
+      Resources::recycle(std::move(img));
+      img = device.image2d(frm, sz);
+      };
+    realloc(ptgi.trace, TextureFormat::RGBA16F);
+    for(int i=0; i<2; ++i) {
+      realloc(ptgi.history[i], TextureFormat::RGBA16F);
+      realloc(ptgi.depth[i],   TextureFormat::R32F);
+      realloc(ptgi.filter[i],  TextureFormat::RGBA16F);
+      }
+    ptgi.reset = true;
+    }
+
+  ptgi.frame++;
+  auto& histPrev  = ptgi.history[(ptgi.frame + 1) % 2];
+  auto& histCurr  = ptgi.history[ptgi.frame % 2];
+  auto& depthPrev = ptgi.depth[(ptgi.frame + 1) % 2];
+  auto& depthCurr = ptgi.depth[ptgi.frame % 2];
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("PT GI trace");
+  cmd.setPushData(ptgi.frame);
+  cmd.setBinding(0,  scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1,  gbufDiffuse, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(2,  gbufNormal,  Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(3,  zbuffer,     Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(4,  sky.viewCldLut, sky.sampler);
+  cmd.setBinding(5,  lightsTree.tree);
+  cmd.setBinding(6,  scene.rtScene.tlas);
+  cmd.setBinding(7,  Sampler::trillinear());
+  cmd.setBinding(8,  scene.rtScene.tex);
+  cmd.setBinding(9,  scene.rtScene.vbo);
+  cmd.setBinding(10, scene.rtScene.ibo);
+  cmd.setBinding(11, scene.rtScene.rtDesc);
+  cmd.setBinding(12, ptgi.trace);
+  cmd.setBinding(13, ptgi.filter[0], Sampler::nearest(ClampMode::ClampToEdge)); // last frame's result
+  cmd.setPipeline(shaders.ptgiTrace);
+  cmd.dispatchThreads(sz);
+
+  const uint32_t reset = ptgi.reset ? 1 : 0;
+  cmd.setDebugMarker("PT GI temporal");
+  cmd.setPushData(reset);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, ptgi.trace, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(2, zbuffer,    Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(3, gbufMotion, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(4, histPrev,   Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(5, depthPrev,  Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(6, histCurr);
+  cmd.setBinding(7, depthCurr);
+  cmd.setPipeline(shaders.ptgiTemporal);
+  cmd.dispatchThreads(sz);
+  ptgi.reset = false;
+
+  cmd.setDebugMarker("PT GI denoise");
+  const StorageImage* src = &histCurr;
+  for(int i=0; i<3; ++i) {
+    auto& dst = ptgi.filter[i % 2];
+    const int32_t step = 1 << i;
+    cmd.setPushData(step);
+    cmd.setBinding(0, *src,       Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(1, depthCurr,  Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(2, gbufNormal, Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(3, dst);
+    cmd.setPipeline(shaders.ptgiDenoise);
+    cmd.dispatchThreads(sz);
+    src = &dst;
+    }
+  }
+
 void Renderer::drawBloom(Encoder<CommandBuffer>& cmd) {
   if(!settings.bloomEnabled)
     return;
@@ -2365,7 +2452,7 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
   auto& bvhAlux    = usesSsbo(lightsTree.bvhAlux,     shaders.lightsBvh.sizeofBuffer(2, numLights * 2));
   auto& ctrl       = usesSsboInit(lightsTree.bvhCtrl, shaders.lightsBvh.sizeofBuffer(3, (numLights + 31 )/32));
 
-  const bool ltree = settings.pathTraceEnabled;
+  const bool ltree = settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced;
   const bool lbvh  = (settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering);
 
   cmd.setDebugMarker("LightsTree");
@@ -3241,6 +3328,13 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setBinding(6, microrendering.surfels);
     cmd.setBinding(7, zbuffer, Sampler::nearest());
     cmd.setPipeline(shaders.microrendering.finalGather);
+    }
+  else if(settings.giMethod==GiMethod::PathTraced && !ptgi.filter[0].isEmpty()) {
+    cmd.setBinding(3, sky.irradianceLut);
+    cmd.setBinding(5, ptgi.filter[0],             Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(6, ptgi.depth[ptgi.frame % 2], Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(7, zbuffer,                    Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setPipeline(shaders.ambientLightPtgi);
     }
   else if(settings.zCloudShadowScale) {
     cmd.setBinding(3, sky.irradianceLut);

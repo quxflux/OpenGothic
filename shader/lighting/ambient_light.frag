@@ -34,6 +34,12 @@ layout(binding = 7) uniform sampler2D depth;
 #include "lighting/microrendering/final_gather.glsl"
 #endif
 
+#if defined(PATH_TRACED_GI)
+layout(binding = 5) uniform sampler2D gi;
+layout(binding = 6) uniform sampler2D giDepth;
+layout(binding = 7) uniform sampler2D depth;
+#endif
+
 layout(location = 0) out vec4 outColor;
 
 vec2 uv = gl_FragCoord.xy*scene.screenResInv;
@@ -66,8 +72,34 @@ float grayscale(vec3 color) {
   return dot(color, vec3(0.2125, 0.7154, 0.0721));
   }
 
+#if defined(PATH_TRACED_GI)
+// half resolution GI to full resolution: bilinear weights, damped where the depth differs
+vec3 pathTracedGi(ivec2 fragCoord) {
+  const float d  = linearDepth(texelFetch(depth, fragCoord, 0).r, scene.clipInfo);
+  const vec2  hp = (vec2(fragCoord) + 0.5)*0.5 - 0.5;
+  const ivec2 b  = ivec2(floor(hp));
+  const vec2  f  = hp - vec2(b);
+  const ivec2 sz = textureSize(gi, 0);
+
+  vec3  sum  = vec3(0);
+  float wsum = 0;
+  for(int i=0; i<4; ++i) {
+    const ivec2 o  = ivec2(i & 1, i >> 1);
+    const ivec2 q  = clamp(b + o, ivec2(0), sz - 1);
+    const float bw = (o.x==0 ? 1.0 - f.x : f.x)*(o.y==0 ? 1.0 - f.y : f.y);
+    const float dq = texelFetch(giDepth, q, 0).r;
+    const float w  = bw*(dq>0.0 ? exp(-abs(dq - d)/(0.05*d)) : 0.0) + bw*1e-4;
+    sum  += texelFetch(gi, q, 0).rgb*w;
+    wsum += w;
+    }
+  return sum/wsum;
+  }
+#endif
+
 vec3 luminance(ivec2 fragCoord, vec3 norm) {
-#if defined(SURFEL_GI)
+#if defined(PATH_TRACED_GI)
+  return pathTracedGi(fragCoord);
+#elif defined(SURFEL_GI)
   vec3 ambient = textureLod(surfGi, uv, 0).rgb;
   return ambient;
 #elif defined(MICRORENDERING)

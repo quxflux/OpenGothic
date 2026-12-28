@@ -131,6 +131,12 @@ void Shaders::compileShaders() noexcept {
   ambientLight       = ambientLightShader("ambient_light");
   ambientLightSsao   = ambientLightShader("ambient_light_ssao");
   ambientLightSurf   = ambientLightShader("ambient_light_surf");
+  if(isPathTracedGiSupported()) {
+    ambientLightPtgi = ambientLightShader("ambient_light_ptgi");
+    ptgiTrace        = computeShader("ptgi_trace.comp.sprv");
+    ptgiTemporal     = computeShader("ptgi_temporal.comp.sprv");
+    ptgiDenoise      = computeShader("ptgi_denoise.comp.sprv");
+    }
   drawDbgNumber      = postEffect("draw_dbg_number", RenderState::ZTestMode::Always);
 
   irradiance         = computeShader("irradiance.comp.sprv");
@@ -561,6 +567,10 @@ bool Shaders::isGi2Supported() {
 bool Shaders::isGi3Supported() {
   auto& gpu = Resources::device().properties();
   return gpu.compute.maxInvocations >= 256 && gpu.hasStorageFormat(R32U) && gpu.hasStorageFormat(RGBA8);
+  }
+
+bool Shaders::isPathTracedGiSupported() {
+  return options().doRayQuery && isLightsTreeSupported();
   }
 
 const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommands::Type t, PipelineType pt, bool bl) const {

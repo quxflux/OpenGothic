@@ -122,6 +122,7 @@ class Renderer final {
     void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawReactiveMask (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawBloom        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawPathTracedGi (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawRtReflections(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
@@ -312,6 +313,13 @@ class Renderer final {
     struct {
       std::vector<Tempest::StorageImage> levels;
       } bloom;
+
+    struct {
+      Tempest::StorageImage     trace;
+      Tempest::StorageImage     history[2], depth[2], filter[2];
+      uint32_t                  frame = 0;
+      bool                      reset = true;
+      } ptgi;
 
     struct {
       Tempest::StorageImage     trace;

@@ -176,7 +176,7 @@ class MainWindow : public Tempest::Window {
       double   get() const;
       void     push(uint64_t t);
       };
-    // "-capture <script>": wait/exec/camera/shot/quit, one command per line
+    // "-capture <script>": wait/exec/camera/waypoints/fps/shot/quit, one command per line
     struct Capture {
       std::vector<std::string> lines;
       size_t                   next      = 0;

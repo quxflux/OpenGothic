@@ -1,0 +1,94 @@
+#version 460
+
+#define SOFT_SHADOW
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "lighting/rt/rt_common.glsl"
+#include "lighting/pt/pathtrace_common.glsl"
+#include "lighting/lightstree/lights_common.glsl"
+#include "lighting/tonemapping.glsl"
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant, std430) uniform Push {
+  uint frameId;
+  } push;
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1) uniform sampler2D  gbufDiffuse;
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4) uniform sampler2D  skyLUT;
+layout(binding = 5, std430) readonly buffer BVH { PTreeNode node[]; } bvhData;
+layout(binding = 12, rgba16f) uniform writeonly image2D result;
+layout(binding = 13) uniform sampler2D prevGi;
+
+#include "lighting/pt/pathtrace_lights.glsl"
+
+// G-buffer pixel traced by a half resolution texel: cycles through the 2x2 footprint over frames
+ivec2 sourcePixel(ivec2 frag) {
+  const ivec2 offsets[4] = ivec2[4](ivec2(0,0), ivec2(1,1), ivec2(1,0), ivec2(0,1));
+  return min(frag*2 + offsets[push.frameId%4u], textureSize(depth, 0) - 1);
+  }
+
+// Further bounces: where the hit is visible on screen, reuse the GI found there in the previous frame.
+// Bounce light then builds up over frames instead of stopping after the first one.
+vec3 previousBounce(vec3 pos) {
+  const vec4 clip = scene.viewProject*vec4(pos, 1.0);
+  if(clip.w<=0.0)
+    return vec3(0);
+  const vec2 uv = (clip.xy/clip.w)*0.5 + 0.5;
+  if(any(lessThan(uv, vec2(0))) || any(greaterThanEqual(uv, vec2(1))))
+    return vec3(0);
+  const float z = texelFetch(depth, ivec2(uv*vec2(textureSize(depth, 0))), 0).r;
+  if(abs(linearDepth(z, scene.clipInfo) - clip.w) > 0.05*clip.w)
+    return vec3(0); // hidden on screen
+  return texelFetch(prevGi, ivec2(uv*vec2(textureSize(prevGi, 0))), 0).rgb;
+  }
+
+// radiance arriving along the ray, same shading as the first bounce of the reference path tracer
+vec3 incomingRadiance(vec3 origin, vec3 dir, inout Random rng) {
+  const HitResolve hit = rayQueryProceedPrimary(origin, dir, -1, CM_ShadowCaster, rng);
+  if(hit.rayT>=TMax) {
+    const vec3 sky = textureSkyLUT(skyLUT, vec3(0,RPlanet+max(origin.y*0.01,0),0), dir, scene.sunDir) * scene.GSunIntensity;
+    return sky + vec3(0.3, 0.26, 1)*0.15; // night sky, as in pathtrace.frag
+    }
+
+  const vec3 pos    = origin + dir*abs(hit.rayT);
+  const vec3 norm   = hit.rayT<0 ? -hit.norm : hit.norm;
+  const vec3 albedo = min(textureAlbedo(hit.diff.rgb), vec3(0.95));
+
+  vec3 direct = vec3(0);
+  direct += sampleDirectLight(norm, pos, scene.sunDir, true, 0.54*M_PI/180.0, rng) * scene.sunColor;
+  direct += sampleLocalLight(norm, pos, rng) * (max(1.0, scene.exposure) / scene.exposure);
+  return albedo*(direct*Fd_Lambert + previousBounce(pos));
+  }
+
+void main() {
+  const ivec2 size = imageSize(result);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const ivec2 src = sourcePixel(frag);
+  const float z   = texelFetch(depth, src, 0).r;
+  if(z>=1.0) {
+    imageStore(result, frag, vec4(0, 0, 0, -1));
+    return;
+    }
+
+  const vec2 uv   = (vec2(src) + 0.5)/vec2(textureSize(depth, 0));
+  const vec4 pos4 = scene.viewProjectInv*vec4(uv*2.0 - 1.0, z, 1.0);
+  const vec3 pos  = pos4.xyz/pos4.w;
+  const vec3 n    = normalFetch(gbufNormal, src);
+
+  Random     rng  = srand(uvec2(src), push.frameId);
+  const vec3 dir  = randCosWeightedHemisphereDirection(n, rng);
+  const vec3 L    = incomingRadiance(pos + n*2.0, dir, rng);
+
+  // cosine-weighted sampling: the mean of L is irradiance/pi, what the ambient pass multiplies with albedo
+  imageStore(result, frag, vec4(L, linearDepth(z, scene.clipInfo)));
+  }
