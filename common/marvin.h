@@ -72,6 +72,7 @@ class Marvin {
       C_ToggleRtReflections,
       C_ToggleRtReflectionsDbg,
       C_ToggleNormalMaps,
+      C_ToggleBloom,
       };
 
     struct Cmd {

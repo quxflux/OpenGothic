@@ -1,0 +1,60 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float Threshold = 1.0;
+const float Knee      = 0.5;
+
+layout(push_constant, std430) uniform Push {
+  uint firstPass;
+  } push;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgba16f) uniform writeonly image2D dst;
+
+vec3 tap(vec2 uv, vec2 texel, float x, float y) {
+  return textureLod(src, uv + vec2(x, y)*texel, 0).rgb;
+  }
+
+// Karis average on the first pass: weight 2x2 groups by inverse luminance, so lone bright pixels do not flicker
+float groupWeight(vec3 c, float w) {
+  return push.firstPass!=0 ? w/(1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))) : w;
+  }
+
+// soft threshold: only light above roughly white feeds the glow, with a smooth knee instead of a hard cut
+vec3 prefilter(vec3 c) {
+  const float br   = max(c.r, max(c.g, c.b));
+  float       soft = clamp(br - Threshold + Knee, 0.0, 2.0*Knee);
+  soft = soft*soft/(4.0*Knee + 1e-5);
+  return c*(max(soft, br - Threshold)/max(br, 1e-5));
+  }
+
+// 13-tap downsample (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare")
+void main() {
+  const ivec2 size = imageSize(dst);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const vec2 uv    = (vec2(frag) + 0.5)/vec2(size);
+  const vec2 texel = 1.0/vec2(textureSize(src, 0));
+
+  const vec3 a = tap(uv, texel, -2, -2), b = tap(uv, texel, 0, -2), c = tap(uv, texel, 2, -2);
+  const vec3 d = tap(uv, texel, -1, -1), e = tap(uv, texel, 1, -1);
+  const vec3 f = tap(uv, texel, -2,  0), g = tap(uv, texel, 0,  0), h = tap(uv, texel, 2,  0);
+  const vec3 i = tap(uv, texel, -1,  1), j = tap(uv, texel, 1,  1);
+  const vec3 k = tap(uv, texel, -2,  2), l = tap(uv, texel, 0,  2), m = tap(uv, texel, 2,  2);
+
+  const vec3  g0 = (d + e + i + j)*0.25;
+  const vec3  g1 = (a + b + f + g)*0.25;
+  const vec3  g2 = (b + c + g + h)*0.25;
+  const vec3  g3 = (f + g + k + l)*0.25;
+  const vec3  g4 = (g + h + l + m)*0.25;
+  const float w0 = groupWeight(g0, 0.5);
+  const float w1 = groupWeight(g1, 0.125);
+  const float w2 = groupWeight(g2, 0.125);
+  const float w3 = groupWeight(g3, 0.125);
+  const float w4 = groupWeight(g4, 0.125);
+
+  const vec3 ret = (g0*w0 + g1*w1 + g2*w2 + g3*w3 + g4*w4)/(w0 + w1 + w2 + w3 + w4);
+  imageStore(dst, frag, vec4(push.firstPass!=0 ? prefilter(ret) : ret, 1));
+  }

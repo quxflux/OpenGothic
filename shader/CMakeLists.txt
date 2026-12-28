@@ -404,6 +404,11 @@ add_shader(rt_reflect.comp           lighting/reflections/rt_reflect.comp -DRAY_
 add_shader(rt_reflect_denoise.comp   lighting/reflections/rt_reflect_denoise.comp)
 add_shader(rt_reflect_composite.frag lighting/reflections/rt_reflect_composite.frag)
 
+# bloom
+add_shader(bloom_down.comp           bloom/bloom_down.comp)
+add_shader(bloom_up.comp             bloom/bloom_up.comp)
+add_shader(bloom_apply.frag          bloom/bloom_apply.frag)
+
 # temporal
 add_shader(camera_motion.comp        temporal/camera_motion.comp)
 add_shader(motion_dbg.frag           temporal/motion_dbg.frag)

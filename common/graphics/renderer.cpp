@@ -282,6 +282,10 @@ void Renderer::toggleRenderOption(std::string_view name, bool& enabled) {
     settings.normalMapsEnabled = !settings.normalMapsEnabled;
     enabled                    = settings.normalMapsEnabled;
     }
+  else if(name=="bloom") {
+    settings.bloomEnabled = !settings.bloomEnabled;
+    enabled               = settings.bloomEnabled;
+    }
   }
 
 bool Renderer::isRtReflections() const {
@@ -815,6 +819,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   drawTaa(cmd);
   drawMotionDbg(cmd);
+  drawBloom(cmd);
 
   if(settings.aaEnabled && !settings.taaEnabled) {
     cmd.setDebugMarker("CMAA2 & Tonemapping");
@@ -1951,6 +1956,52 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   cmd.setPipeline(shaders.rtReflectDenoise);
   cmd.dispatchThreads(curr.size());
   rtr.reset = false;
+  }
+
+void Renderer::drawBloom(Encoder<CommandBuffer>& cmd) {
+  if(!settings.bloomEnabled)
+    return;
+
+  auto& device = Resources::device();
+  Size  sz     = Size((sceneLinear.w()+1)/2, (sceneLinear.h()+1)/2);
+  if(bloom.levels.empty() || bloom.levels[0].size()!=sz) {
+    for(auto& i:bloom.levels)
+      Resources::recycle(std::move(i));
+    bloom.levels.clear();
+    for(int i=0; i<6 && sz.w>1 && sz.h>1; ++i) {
+      bloom.levels.push_back(device.image2d(TextureFormat::RGBA16F, sz));
+      sz = Size((sz.w+1)/2, (sz.h+1)/2);
+      }
+    }
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("Bloom");
+  for(size_t i=0; i<bloom.levels.size(); ++i) {
+    const uint32_t firstPass = (i==0) ? 1 : 0;
+    cmd.setPushData(firstPass);
+    if(i==0)
+      cmd.setBinding(0, sceneLinear, Sampler::bilinear(ClampMode::ClampToEdge)); else
+      cmd.setBinding(0, bloom.levels[i-1], Sampler::bilinear(ClampMode::ClampToEdge));
+    cmd.setBinding(1, bloom.levels[i]);
+    cmd.setPipeline(shaders.bloomDown);
+    cmd.dispatchThreads(bloom.levels[i].size());
+    }
+  for(size_t i=bloom.levels.size()-1; i>0; --i) {
+    cmd.setBinding(0, bloom.levels[i], Sampler::bilinear(ClampMode::ClampToEdge));
+    cmd.setBinding(1, bloom.levels[i-1]);
+    cmd.setPipeline(shaders.bloomUp);
+    cmd.dispatchThreads(bloom.levels[i-1].size());
+    }
+
+  struct Push {
+    float strength;
+    float levelsInv;
+    } push = {1.0f, 1.f/float(bloom.levels.size())};
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
+  cmd.setPushData(push);
+  cmd.setBinding(0, bloom.levels[0], Sampler::bilinear(ClampMode::ClampToEdge));
+  cmd.setPipeline(shaders.bloomApply);
+  cmd.draw(nullptr, 0, 3);
   }
 
 void Renderer::drawReactiveMask(Encoder<CommandBuffer>& cmd) {

@@ -240,6 +240,21 @@ void Shaders::compileShaders() noexcept {
     rtReflectComposite = device.pipeline(Triangles, state, vs, fs);
     }
 
+  bloomDown = computeShader("bloom_down.comp.sprv");
+  bloomUp   = computeShader("bloom_up.comp.sprv");
+  {
+    RenderState state;
+    state.setZTestMode    (RenderState::ZTestMode::Always);
+    state.setZWriteEnabled(false);
+    state.setBlendSource  (RenderState::BlendMode::One);
+    state.setBlendDest    (RenderState::BlendMode::One);
+    auto sh = GothicShader::get("triangle_uv.vert.sprv");
+    auto vs = device.shader(sh.data,sh.len);
+    sh      = GothicShader::get("bloom_apply.frag.sprv");
+    auto fs = device.shader(sh.data,sh.len);
+    bloomApply = device.pipeline(Triangles, state, vs, fs);
+  }
+
   cameraMotion = computeShader("camera_motion.comp.sprv");
   taaResolve   = computeShader("taa.comp.sprv");
   reactiveMask = computeShader("reactive_mask.comp.sprv");

@@ -89,6 +89,10 @@ class Shaders {
     Tempest::ComputePipeline rtReflect, rtReflectDenoise;
     Tempest::RenderPipeline  rtReflectComposite;
 
+    // Bloom
+    Tempest::ComputePipeline bloomDown, bloomUp;
+    Tempest::RenderPipeline  bloomApply;
+
     // Temporal
     Tempest::ComputePipeline cameraMotion, taaResolve, reactiveMask;
     Tempest::RenderPipeline  motionDbg;
