@@ -1822,9 +1822,10 @@ void Renderer::drawGWater(Encoder<CommandBuffer>& cmd, WorldView& view) {
   if(!water)
     return;
 
+  // keep the opaque G-buffer: reflections read it after water
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve},
-                      {gbufDiffuse, Vec4(0,0,0,0),     Tempest::Preserve},
-                      {gbufNormal,  Vec4(0,0,0,0),     Tempest::Preserve}},
+                      {gbufDiffuse, Tempest::Preserve, Tempest::Preserve},
+                      {gbufNormal,  Tempest::Preserve, Tempest::Preserve}},
                      {zbuffer, Tempest::Preserve, Tempest::Preserve});
   // cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}},
   //                    {zbuffer, Tempest::Preserve, Tempest::Preserve});

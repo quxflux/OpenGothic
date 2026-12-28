@@ -228,7 +228,16 @@ void Shaders::compileShaders() noexcept {
   if(opts.doRayQuery) {
     rtReflect          = computeShader("rt_reflect.comp.sprv");
     rtReflectDenoise   = computeShader("rt_reflect_denoise.comp.sprv");
-    rtReflectComposite = reflectionShader("rt_reflect_composite.frag.sprv", false);
+    // dst*(1-alpha) + src: glossy surfaces trade diffuse for reflection, water (alpha 0) stays additive
+    RenderState state;
+    state.setZWriteEnabled(false);
+    state.setBlendSource  (RenderState::BlendMode::One);
+    state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
+    auto sh = GothicShader::get("triangle.vert.sprv");
+    auto vs = device.shader(sh.data,sh.len);
+    sh      = GothicShader::get("rt_reflect_composite.frag.sprv");
+    auto fs = device.shader(sh.data,sh.len);
+    rtReflectComposite = device.pipeline(Triangles, state, vs, fs);
     }
 
   cameraMotion = computeShader("camera_motion.comp.sprv");

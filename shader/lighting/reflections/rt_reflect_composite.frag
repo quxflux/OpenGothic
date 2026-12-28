@@ -41,8 +41,9 @@ void main() {
   // Schlick fresnel. Textures hold diffuse colour, which is dark for metals: keep only its hue as metal F0
   const vec3  albedo = textureAlbedo(diff.rgb);
   const vec3  tint   = albedo/max(max(albedo.r, max(albedo.g, albedo.b)), 1e-3);
-  const vec3  f0     = metal ? tint*0.75 : vec3(0.04);
-  const float cosT = clamp(dot(-view, n), 0.0, 1.0);
-  const vec3  f    = f0 + (1.0 - f0)*pow(1.0 - cosT, 5.0);
-  outColor = vec4(refl * f * strength, 0.0);
+  const vec3  f0     = metal ? tint*0.6 : vec3(0.04);
+  const float cosT   = clamp(dot(-view, n), 0.0, 1.0);
+  const vec3  k      = (f0 + (1.0 - f0)*pow(1.0 - cosT, 5.0)) * strength;
+  // energy conserving: what is reflected is no longer diffusely lit
+  outColor = vec4(refl * k, max(k.r, max(k.g, k.b)));
   }

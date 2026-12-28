@@ -138,12 +138,13 @@ bool isGBufWater(float v) {
   return (x & (1 << 3))!=0;
   }
 
-// bits 4-5: reflectivity in thirds, bit 6: rough, bit 7: metal
+// bits 4-5: reflectivity level {0, 0.25, 0.5, 1}, bit 6: rough, bit 7: metal
 float decodeReflectivity(float v, out float roughness, out bool metal) {
   int x = int(v*255+0.5);
   roughness = (x & (1 << 6))!=0 ? 0.4 : 0.15;
   metal     = (x & (1 << 7))!=0;
-  return float((x >> 4) & 0x3)/3.0;
+  const int lvl = (x >> 4) & 0x3;
+  return lvl==3 ? 1.0 : float(lvl)*0.25;
   }
 
 float packHiZ(float z) {
