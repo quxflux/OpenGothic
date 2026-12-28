@@ -82,7 +82,11 @@ const uint L_VsmLights  = L_Shadow1;
 #define MAT_COLOR 1
 #endif
 
-#if defined(GBUFFER) && defined(LVL_OBJECT)
+// Geometry shaders without a pass define serve the G-buffer pass (and emissive/ghost, which ignore it);
+// object fragment shaders are shared by all object mesh types and request it explicitly.
+#if defined(LVL_OBJECT) && !defined(FORWARD) && !defined(DEPTH_ONLY) && !defined(WATER)
+#define MAT_MOTION 1
+#elif defined(GBUFFER) && defined(OBJ_MOTION)
 #define MAT_MOTION 1
 #endif
 
