@@ -49,6 +49,7 @@ class CommandLine {
     bool                aaPreset()          const { return aaPresetId;   }
     bool                isTaa()             const { return taa;          }
     bool                isRtReflections()   const { return rtr;          }
+    bool                isRtao()            const { return rtao;         }
     std::string_view    defaultSave()       const { return saveDef;      }
     std::string_view    captureScript()     const { return capture;      }
     std::u16string_view normalMapsDir()     const { return normalMaps;   }
@@ -89,5 +90,6 @@ class CommandLine {
     uint32_t            aaPresetId    = 0;
     bool                taa           = false;
     bool                rtr           = false;
+    bool                rtao          = false;
     };
 

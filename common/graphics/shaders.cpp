@@ -136,6 +136,7 @@ void Shaders::compileShaders() noexcept {
     ptgiTrace        = computeShader("ptgi_trace.comp.sprv");
     ptgiTemporal     = computeShader("ptgi_temporal.comp.sprv");
     ptgiDenoise      = computeShader("ptgi_denoise.comp.sprv");
+    rtaoTrace        = computeShader("rtao_trace.comp.sprv");
     }
   drawDbgNumber      = postEffect("draw_dbg_number", RenderState::ZTestMode::Always);
 

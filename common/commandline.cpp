@@ -180,6 +180,11 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         capture = argv[i];
       }
+    else if(arg=="-rtao") {
+      ++i;
+      if(i<argc)
+        rtao = boolArg(argv[i]);
+      }
     else if(arg=="-rtr") {
       ++i;
       if(i<argc)

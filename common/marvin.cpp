@@ -156,6 +156,7 @@ Marvin::Marvin() {
     {"toggle rtreflectionsdbg",    C_ToggleRtReflectionsDbg},
     {"toggle normalmaps",          C_ToggleNormalMaps},
     {"toggle bloom",               C_ToggleBloom},
+    {"toggle rtao",                C_ToggleRtao},
     };
   }
 
@@ -499,6 +500,9 @@ bool Marvin::exec(std::string_view v) {
       return true;
     case C_ToggleBloom:
       toggleRenderOption("bloom");
+      return true;
+    case C_ToggleRtao:
+      toggleRenderOption("rtao");
       return true;
     }
 

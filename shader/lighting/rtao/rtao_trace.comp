@@ -1,0 +1,61 @@
+#version 460
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "lighting/rt/rt_common.glsl"
+#include "scene.glsl"
+#include "common.glsl"
+#include "random.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float AoRadius = 150.0; // 1.5m: contact shadows, larger scale occlusion is GI's job
+
+layout(push_constant, std430) uniform Push {
+  uint frameId;
+  } push;
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 12, rgba16f) uniform writeonly image2D result;
+
+// G-buffer pixel traced by a half resolution texel: cycles through the 2x2 footprint over frames
+ivec2 sourcePixel(ivec2 frag) {
+  const ivec2 offsets[4] = ivec2[4](ivec2(0,0), ivec2(1,1), ivec2(1,0), ivec2(0,1));
+  return min(frag*2 + offsets[push.frameId%4u], textureSize(depth, 0) - 1);
+  }
+
+// One cosine-weighted visibility ray: occluders close by darken fully, ones near the radius barely.
+// Same output layout as the path traced GI trace (value, linear depth), so it shares its denoiser.
+void main() {
+  const ivec2 size = imageSize(result);
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(frag, size)))
+    return;
+
+  const ivec2 src = sourcePixel(frag);
+  const float z   = texelFetch(depth, src, 0).r;
+  if(z>=1.0) {
+    imageStore(result, frag, vec4(1, 1, 1, -1));
+    return;
+    }
+
+  const vec2 uv   = (vec2(src) + 0.5)/vec2(textureSize(depth, 0));
+  const vec4 pos4 = scene.viewProjectInv*vec4(uv*2.0 - 1.0, z, 1.0);
+  const vec3 pos  = pos4.xyz/pos4.w;
+  const vec3 n    = normalFetch(gbufNormal, src);
+
+  Random     rng  = srand(uvec2(src), push.frameId);
+  const vec3 dir  = randCosWeightedHemisphereDirection(n, rng);
+
+  rayQueryEXT rq;
+  rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsSkipAABBEXT | gl_RayFlagsTerminateOnFirstHitEXT, CM_ShadowCaster,
+                        pos + n*2.0, 0.0, dir, AoRadius);
+  rayQueryProceedAlphaTest(rq);
+
+  float ao = 1.0;
+  if(rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+    ao = rayQueryGetIntersectionTEXT(rq, true)/AoRadius;
+  imageStore(result, frag, vec4(ao, ao, ao, linearDepth(z, scene.clipInfo)));
+  }

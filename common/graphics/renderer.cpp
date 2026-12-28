@@ -105,6 +105,7 @@ Renderer::Renderer() {
   Gothic::inst().toggleRenderOption.bind(this, &Renderer::toggleRenderOption);
   settings.taaEnabled = CommandLine::inst().isTaa();
   settings.rtrEnabled = CommandLine::inst().isRtReflections();
+  settings.rtaoEnabled = CommandLine::inst().isRtao();
 
   settings.giMethod     = Shaders::options().doGi;
   settings.shadowMethod = Shaders::options().doShadows;
@@ -289,6 +290,11 @@ void Renderer::toggleRenderOption(std::string_view name, bool& enabled) {
     settings.bloomEnabled = !settings.bloomEnabled;
     enabled               = settings.bloomEnabled;
     }
+  else if(name=="rtao") {
+    settings.rtaoEnabled = !settings.rtaoEnabled;
+    rtao.reset           = true;
+    enabled              = settings.rtaoEnabled && Shaders::isPathTracedGiSupported();
+    }
   }
 
 bool Renderer::isRtReflections() const {
@@ -339,7 +345,7 @@ bool Renderer::requiresRtScene() const {
 
   if(settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
     return true;
-  if(isRtReflections() || settings.giMethod==GiMethod::PathTraced)
+  if(isRtReflections() || settings.giMethod==GiMethod::PathTraced || settings.rtaoEnabled)
     return true;
   if(settings.shadowMethod==ShadowMethod::ShadowMap || lights.directLightPso==&shaders.lightsRq)
     return true;
@@ -769,6 +775,8 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   prepareSurfels(cmd, wview);
   if(settings.giMethod==GiMethod::PathTraced)
     drawPathTracedGi(cmd, wview);
+  if(isRtao(wview))
+    drawRtao(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   drawShadowResolve(cmd, wview);
@@ -1975,36 +1983,71 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   rtr.reset = false;
   }
 
+void Renderer::resizeTemporal(TemporalImages& t) {
+  auto&      device = Resources::device();
+  const Size sz     = Size((zbuffer.w()+1)/2, (zbuffer.h()+1)/2);
+  if(t.trace.size()==sz)
+    return;
+  auto realloc = [&](StorageImage& img, TextureFormat frm) {
+    Resources::recycle(std::move(img));
+    img = device.image2d(frm, sz);
+    };
+  realloc(t.trace, TextureFormat::RGBA16F);
+  for(int i=0; i<2; ++i) {
+    realloc(t.history[i], TextureFormat::RGBA16F);
+    realloc(t.depth[i],   TextureFormat::R32F);
+    realloc(t.filter[i],  TextureFormat::RGBA16F);
+    }
+  t.reset = true;
+  }
+
+// temporal accumulation and a-trous filter of a half resolution trace (value, linear depth); result in filter[0]
+void Renderer::denoiseTemporal(Encoder<CommandBuffer>& cmd, const WorldView& wview, TemporalImages& t) {
+  auto& histPrev  = t.history[(t.frame + 1) % 2];
+  auto& histCurr  = t.history[t.frame % 2];
+  auto& depthPrev = t.depth[(t.frame + 1) % 2];
+  auto& depthCurr = t.depth[t.frame % 2];
+
+  const uint32_t reset = t.reset ? 1 : 0;
+  cmd.setPushData(reset);
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, t.trace,    Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(2, zbuffer,    Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(3, gbufMotion, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(4, histPrev,   Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(5, depthPrev,  Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(6, histCurr);
+  cmd.setBinding(7, depthCurr);
+  cmd.setPipeline(shaders.ptgiTemporal);
+  cmd.dispatchThreads(t.trace.size());
+  t.reset = false;
+
+  const StorageImage* src = &histCurr;
+  for(int i=0; i<3; ++i) {
+    auto& dst = t.filter[i % 2];
+    const int32_t step = 1 << i;
+    cmd.setPushData(step);
+    cmd.setBinding(0, *src,       Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(1, depthCurr,  Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(2, gbufNormal, Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(3, dst);
+    cmd.setPipeline(shaders.ptgiDenoise);
+    cmd.dispatchThreads(t.trace.size());
+    src = &dst;
+    }
+  }
+
 void Renderer::drawPathTracedGi(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  auto& device = Resources::device();
-  auto& scene  = wview.sceneGlobals();
+  auto& scene = wview.sceneGlobals();
   // pipelines compile in the background, tlas and lights tree are built on demand
   if(shaders.ptgiTrace.isEmpty() || scene.rtScene.tlas.isEmpty() || lightsTree.tree.isEmpty())
     return;
 
-  const Size sz = Size((zbuffer.w()+1)/2, (zbuffer.h()+1)/2);
-  if(ptgi.trace.size()!=sz) {
-    auto realloc = [&](StorageImage& img, TextureFormat frm) {
-      Resources::recycle(std::move(img));
-      img = device.image2d(frm, sz);
-      };
-    realloc(ptgi.trace, TextureFormat::RGBA16F);
-    for(int i=0; i<2; ++i) {
-      realloc(ptgi.history[i], TextureFormat::RGBA16F);
-      realloc(ptgi.depth[i],   TextureFormat::R32F);
-      realloc(ptgi.filter[i],  TextureFormat::RGBA16F);
-      }
-    ptgi.reset = true;
-    }
-
+  resizeTemporal(ptgi);
   ptgi.frame++;
-  auto& histPrev  = ptgi.history[(ptgi.frame + 1) % 2];
-  auto& histCurr  = ptgi.history[ptgi.frame % 2];
-  auto& depthPrev = ptgi.depth[(ptgi.frame + 1) % 2];
-  auto& depthCurr = ptgi.depth[ptgi.frame % 2];
 
   cmd.setFramebuffer({});
-  cmd.setDebugMarker("PT GI trace");
+  cmd.setDebugMarker("PT GI");
   cmd.setPushData(ptgi.frame);
   cmd.setBinding(0,  scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(1,  gbufDiffuse, Sampler::nearest(ClampMode::ClampToEdge));
@@ -2021,37 +2064,38 @@ void Renderer::drawPathTracedGi(Encoder<CommandBuffer>& cmd, const WorldView& wv
   cmd.setBinding(12, ptgi.trace);
   cmd.setBinding(13, ptgi.filter[0], Sampler::nearest(ClampMode::ClampToEdge)); // last frame's result
   cmd.setPipeline(shaders.ptgiTrace);
-  cmd.dispatchThreads(sz);
+  cmd.dispatchThreads(ptgi.trace.size());
 
-  const uint32_t reset = ptgi.reset ? 1 : 0;
-  cmd.setDebugMarker("PT GI temporal");
-  cmd.setPushData(reset);
-  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, ptgi.trace, Sampler::nearest(ClampMode::ClampToEdge));
-  cmd.setBinding(2, zbuffer,    Sampler::nearest(ClampMode::ClampToEdge));
-  cmd.setBinding(3, gbufMotion, Sampler::nearest(ClampMode::ClampToEdge));
-  cmd.setBinding(4, histPrev,   Sampler::nearest(ClampMode::ClampToEdge));
-  cmd.setBinding(5, depthPrev,  Sampler::nearest(ClampMode::ClampToEdge));
-  cmd.setBinding(6, histCurr);
-  cmd.setBinding(7, depthCurr);
-  cmd.setPipeline(shaders.ptgiTemporal);
-  cmd.dispatchThreads(sz);
-  ptgi.reset = false;
+  denoiseTemporal(cmd, wview, ptgi);
+  }
 
-  cmd.setDebugMarker("PT GI denoise");
-  const StorageImage* src = &histCurr;
-  for(int i=0; i<3; ++i) {
-    auto& dst = ptgi.filter[i % 2];
-    const int32_t step = 1 << i;
-    cmd.setPushData(step);
-    cmd.setBinding(0, *src,       Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(1, depthCurr,  Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(2, gbufNormal, Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(3, dst);
-    cmd.setPipeline(shaders.ptgiDenoise);
-    cmd.dispatchThreads(sz);
-    src = &dst;
-    }
+bool Renderer::isRtao(const WorldView& wview) const {
+  return settings.rtaoEnabled && !shaders.rtaoTrace.isEmpty() && !shaders.ptgiDenoise.isEmpty() &&
+         !wview.sceneGlobals().rtScene.tlas.isEmpty();
+  }
+
+void Renderer::drawRtao(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  auto& scene = wview.sceneGlobals();
+  resizeTemporal(rtao);
+  rtao.frame++;
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("RTAO");
+  cmd.setPushData(rtao.frame);
+  cmd.setBinding(0,  scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2,  gbufNormal, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(3,  zbuffer,    Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(6,  scene.rtScene.tlas);
+  cmd.setBinding(7,  Sampler::trillinear());
+  cmd.setBinding(8,  scene.rtScene.tex);
+  cmd.setBinding(9,  scene.rtScene.vbo);
+  cmd.setBinding(10, scene.rtScene.ibo);
+  cmd.setBinding(11, scene.rtScene.rtDesc);
+  cmd.setBinding(12, rtao.trace);
+  cmd.setPipeline(shaders.rtaoTrace);
+  cmd.dispatchThreads(rtao.trace.size());
+
+  denoiseTemporal(cmd, wview, rtao);
   }
 
 void Renderer::drawBloom(Encoder<CommandBuffer>& cmd) {
@@ -2297,7 +2341,7 @@ void Renderer::drawSky(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   }
 
 void Renderer::prepareSSAO(Encoder<CommandBuffer>& cmd, WorldView& wview) {
-  if(!settings.zCloudShadowScale)
+  if(!settings.zCloudShadowScale || isRtao(wview))
     return;
   // ssao
   struct PushSsao {
@@ -3310,17 +3354,29 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
   if(!enable)
     return;
 
+  // ray traced AO replaces SSAO wherever the ambient pass reads it
+  const bool rtaoOn = isRtao(view) && !rtao.filter[0].isEmpty();
+  const bool useAo  = settings.zCloudShadowScale || rtaoOn;
+  auto bindAo = [&](size_t slot) {
+    if(rtaoOn)
+      cmd.setBinding(slot, rtao.filter[0], Sampler::bilinear(ClampMode::ClampToEdge));
+    else if(settings.zCloudShadowScale)
+      cmd.setBinding(slot, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
+    else
+      cmd.setBinding(slot, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
+    };
+
   cmd.setDebugMarker("AmbientLight");
   cmd.setBinding(0, view.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(1, gbufDiffuse, Sampler::nearest());
   cmd.setBinding(2, gbufNormal,  Sampler::nearest());
   if(settings.giMethod==GiMethod::IrrC && settings.zCloudShadowScale) {
     cmd.setBinding(3, surf.irrImage, Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge)); //TODO: remove once splatting is working
+    bindAo(4); //TODO: remove once splatting is working
     cmd.setPipeline(shaders.ambientLightSurf);
     }
   else if(settings.giMethod==GiMethod::Probes && settings.zCloudShadowScale) {
-    cmd.setBinding(3, ssao.ssaoBlur, Sampler::nearest());
+    bindAo(3);
     cmd.setBinding(4, zbuffer,       Sampler::nearest());
     cmd.setBinding(5, gi.hashTable);
     cmd.setBinding(6, gi.probes);
@@ -3329,10 +3385,7 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     }
   else if(settings.giMethod == GiMethod::Microrendering && !microrendering.probes.isEmpty()) {
     cmd.setBinding(3, microrendering.probes);
-    if(settings.zCloudShadowScale)
-      cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
-    else
-      cmd.setBinding(4, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
+    bindAo(4);
     cmd.setBinding(5, microrendering.surfelBins);
     cmd.setBinding(6, microrendering.surfels);
     cmd.setBinding(7, zbuffer, Sampler::nearest());
@@ -3340,14 +3393,15 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     }
   else if(settings.giMethod==GiMethod::PathTraced && !ptgi.filter[0].isEmpty()) {
     cmd.setBinding(3, sky.irradianceLut);
+    bindAo(4);
     cmd.setBinding(5, ptgi.filter[0],             Sampler::nearest(ClampMode::ClampToEdge));
     cmd.setBinding(6, ptgi.depth[ptgi.frame % 2], Sampler::nearest(ClampMode::ClampToEdge));
     cmd.setBinding(7, zbuffer,                    Sampler::nearest(ClampMode::ClampToEdge));
     cmd.setPipeline(shaders.ambientLightPtgi);
     }
-  else if(settings.zCloudShadowScale) {
+  else if(useAo) {
     cmd.setBinding(3, sky.irradianceLut);
-    cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
+    bindAo(4);
     cmd.setPipeline(shaders.ambientLightSsao);
     }
   else {

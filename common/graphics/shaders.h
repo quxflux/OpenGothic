@@ -51,7 +51,7 @@ class Shaders {
     Tempest::RenderPipeline  lights, lightsRq, lightsVsm;
     Tempest::RenderPipeline  directLight,  directLightSh, directLightRq;
     Tempest::RenderPipeline  ambientLightPtgi;
-    Tempest::ComputePipeline ptgiTrace, ptgiTemporal, ptgiDenoise;
+    Tempest::ComputePipeline ptgiTrace, ptgiTemporal, ptgiDenoise, rtaoTrace;
     Tempest::RenderPipeline  ambientLight, ambientLightSsao, ambientLightSurf;
     Tempest::RenderPipeline  drawDbgNumber;
 

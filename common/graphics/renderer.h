@@ -122,7 +122,12 @@ class Renderer final {
     void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawReactiveMask (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawBloom        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    struct TemporalImages;
     void drawPathTracedGi (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawRtao         (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    bool isRtao           (const WorldView& wview) const;
+    void resizeTemporal   (TemporalImages& t);
+    void denoiseTemporal  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, TemporalImages& t);
     void drawRtReflections(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
@@ -163,6 +168,7 @@ class Renderer final {
       bool           rtrDbgEnabled      = false;
       bool           normalMapsEnabled  = true;
       bool           bloomEnabled       = true;
+      bool           rtaoEnabled        = false;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
@@ -314,12 +320,13 @@ class Renderer final {
       std::vector<Tempest::StorageImage> levels;
       } bloom;
 
-    struct {
+    struct TemporalImages {
       Tempest::StorageImage     trace;
       Tempest::StorageImage     history[2], depth[2], filter[2];
       uint32_t                  frame = 0;
       bool                      reset = true;
-      } ptgi;
+      };
+    TemporalImages            ptgi, rtao;
 
     struct {
       Tempest::StorageImage     trace;
