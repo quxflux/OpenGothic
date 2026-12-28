@@ -25,6 +25,8 @@ uint32_t DrawBuckets::Bucket::flags() const {
     ret |= BK_SOLID;
   if(mat.alpha==Material::Water)
     ret |= BK_WATER;
+  if(mat.metal)
+    ret |= BK_METAL;
   return ret;
   }
 
@@ -140,6 +142,7 @@ bool DrawBuckets::commit(Encoder<CommandBuffer>& cmd, uint8_t fId) {
     bx.waveMaxAmplitude   = i.mat.waveMaxAmplitude;
     bx.alphaWeight        = i.mat.alphaWeight;
     bx.envMapping         = i.mat.envMapping;
+    bx.roughness          = i.mat.roughness;
     bx.flags              = i.flags();
     if(i.staticMesh!=nullptr) {
       auto& bbox    = i.staticMesh->bbox.bbox;

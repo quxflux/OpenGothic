@@ -84,7 +84,16 @@ float encodeHintBits() {
   const int water = (0) << 3;
 #endif
 
-  return float(flt | atst | water)/255.0;
+#if defined(GBUFFER) && (MESH_TYPE!=T_PFX)
+  // see decodeReflectivity
+  const int refl  = int(ceil(clamp(bucket[bucketId].envMapping, 0.0, 1.0)*3.0)) << 4;
+  const int rough = (bucket[bucketId].roughness > 0.25 ? 1 : 0) << 6;
+  const int metal = ((bucket[bucketId].flags & BK_METAL)!=0 ? 1 : 0) << 7;
+#else
+  const int refl  = 0, rough = 0, metal = 0;
+#endif
+
+  return float(flt | atst | water | refl | rough | metal)/255.0;
   }
 
 #if defined(GBUFFER)

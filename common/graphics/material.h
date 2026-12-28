@@ -34,6 +34,8 @@ class Material final {
     bool                      isGhost          = false;
     float                     waveMaxAmplitude = 0;
     float                     envMapping       = 0;
+    float                     roughness        = 0;
+    bool                      metal            = false;
 
     bool operator == (const Material& other) const;
 

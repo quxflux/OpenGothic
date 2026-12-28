@@ -1,5 +1,7 @@
 #include "material.h"
 
+#include <algorithm>
+
 #include "utils/parser.h"
 #include "resources.h"
 
@@ -40,8 +42,17 @@ Material::Material(const zenkit::Material& m, bool enableAlphaTest) {
   if(m.wave_mode!=zenkit::WaveMode::NONE)
     waveMaxAmplitude = m.wave_max_amplitude;
 
-  if(m.environment_mapping!=0)
-    ; // envMapping = m.environment_mapping_strength;
+  // Gothic has no roughness/metalness data: reuse the original env-mapping markup and the material group
+  if(m.environment_mapping!=0) {
+    envMapping = std::clamp(m.environment_mapping_strength, 0.f, 1.f);
+    roughness  = 0.15f;
+    metal      = (m.group!=zenkit::MaterialGroup::WATER);
+    }
+  else if(m.group==zenkit::MaterialGroup::METAL) {
+    envMapping = 0.5f;
+    roughness  = 0.4f;
+    metal      = true;
+    }
   }
 
 Material::Material(const zenkit::VisualDecal& decal) {
@@ -71,7 +82,9 @@ bool Material::operator ==(const Material& other) const {
          texAniFPSInv==other.texAniFPSInv &&
          isGhost==other.isGhost &&
          waveMaxAmplitude==other.waveMaxAmplitude &&
-         envMapping==other.envMapping;
+         envMapping==other.envMapping &&
+         roughness==other.roughness &&
+         metal==other.metal;
   }
 
 bool Material::isSolid() const {
