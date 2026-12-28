@@ -1,9 +1,13 @@
 #version 460
 
+#define SOFT_SHADOW
+
 #extension GL_EXT_control_flow_attributes : enable
 #extension GL_GOOGLE_include_directive    : enable
 
 #include "lighting/rt/rt_common.glsl"
+#include "lighting/pt/pathtrace_common.glsl"
+#include "lighting/lightstree/lights_common.glsl"
 #include "lighting/tonemapping.glsl"
 #include "scene.glsl"
 #include "common.glsl"
@@ -17,6 +21,8 @@ const float SsrThickness  = 0.02;    // in linear depth, relative
 layout(push_constant, std430) uniform Push {
   uint frameId;
   uint debug; // colour by path: red - screen space, green - ray traced, blue - sky
+  uint hasGi;
+  uint hasLights;
   } push;
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 1) uniform sampler2D  gbufDiffuse;
@@ -26,6 +32,11 @@ layout(binding = 4) uniform sampler2D  sceneColor;
 layout(binding = 5) uniform sampler2D  skyLUT;
 layout(binding = 12, rgba16f) uniform writeonly image2D result;
 layout(binding = 13) uniform texture2D irradiance;
+layout(binding = 14, std430) readonly buffer BVH { PTreeNode node[]; } bvhData;
+layout(binding = 15) uniform sampler2D prevGi;
+
+#include "lighting/pt/pathtrace_lights.glsl"
+#include "lighting/ptgi/ptgi_bounce.glsl"
 
 vec3 skyIrradiance(vec3 n) {
   const ivec3 d = ivec3(n.x>=0 ? 1 : 0, n.y>=0 ? 1 : 0, n.z>=0 ? 1 : 0);
@@ -119,23 +130,25 @@ bool traceScreen(vec3 start, vec3 dir, out vec4 color) {
   return false;
   }
 
+// Same shading as a path traced GI hit, so reflections and GI agree: soft sun shadow, one light from the
+// lights tree, and the GI there as indirect light (flat ambient when path traced GI is off).
 vec3 shadeHit(vec3 pos, vec3 dir, const ResolvedHit hit) {
   const vec3 albedo = textureAlbedo(sampleHitTexture(hit.textureId, hit.uv, 0.0).rgb);
   vec3       n      = hit.normal;
   if(dot(n, dir) > 0.0)
     n = -n;
 
-  float sun = max(dot(n, scene.sunDir), 0.0);
-  if(sun > 0.0) {
-    rayQueryEXT rq;
-    rayQueryInitializeEXT(rq, topLevelAS, RayFlagsShadow, CM_ShadowCaster, pos + n*2.0, 0.0, scene.sunDir, RayDistance);
-    rayQueryProceedShadow(rq);
-    if(rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
-      sun = 0.0;
-    }
+  Random rng = srand(uvec2(gl_GlobalInvocationID.xy), push.frameId);
+  vec3 direct = sampleDirectLight(n, pos, scene.sunDir, true, 0.54*M_PI/180.0, rng) * scene.sunColor;
+  if(push.hasLights!=0)
+    direct += sampleLocalLight(n, pos, rng) * (max(1.0, scene.exposure) / scene.exposure);
 
-  const vec3 ambient = scene.ambient + skyIrradiance(n)*0.8 + (n.y*0.25 + 0.75)*NightAmbient*Fd_Lambert;
-  return albedo*(scene.sunColor*sun*Fd_Lambert + ambient)*scene.exposure;
+  vec3 indirect;
+  if(push.hasGi!=0)
+    indirect = indirectAtHit(pos, ivec2(gl_GlobalInvocationID.xy)/2);
+  else
+    indirect = scene.ambient + skyIrradiance(n)*0.8 + (n.y*0.25 + 0.75)*NightAmbient*Fd_Lambert;
+  return albedo*(direct*Fd_Lambert + indirect)*scene.exposure;
   }
 
 vec4 traceWorld(vec3 start, vec3 dir) {

@@ -351,7 +351,7 @@ bool Renderer::requiresLightsTree() const {
     return false;
   if(settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering)
     return true;
-  return settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced;
+  return settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced || isRtReflections();
   }
 
 StorageImage& Renderer::usesImage3d(Tempest::StorageImage& ret, Tempest::TextureFormat frm, uint32_t w, uint32_t h, uint32_t d, bool mips) {
@@ -1928,10 +1928,14 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   auto& prev = rtr.history[(rtr.frame + 1) % 2];
   auto& curr = rtr.history[rtr.frame % 2];
 
+  const bool hasGi     = settings.giMethod==GiMethod::PathTraced && !ptgi.filter[0].isEmpty();
+  const bool hasLights = !lightsTree.tree.isEmpty();
   struct Push {
     uint32_t frameId;
     uint32_t debug;
-    } push = {rtr.frame, settings.rtrDbgEnabled ? 1u : 0u};
+    uint32_t hasGi;
+    uint32_t hasLights;
+    } push = {rtr.frame, settings.rtrDbgEnabled ? 1u : 0u, hasGi ? 1u : 0u, hasLights ? 1u : 0u};
 
   cmd.setFramebuffer({});
   cmd.setDebugMarker("RT reflections");
@@ -1950,6 +1954,11 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   cmd.setBinding(11, scene.rtScene.rtDesc);
   cmd.setBinding(12, rtr.trace);
   cmd.setBinding(13, sky.irradianceLut);
+  // unused placeholders when there is no lights tree or path traced GI: the push constants say so
+  cmd.setBinding(14, hasLights ? lightsTree.tree : scene.rtScene.rtDesc);
+  if(hasGi)
+    cmd.setBinding(15, ptgi.filter[0], Sampler::nearest(ClampMode::ClampToEdge)); else
+    cmd.setBinding(15, Resources::fallbackBlack(), Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.rtReflect);
   cmd.dispatchThreads(rtr.trace.size());
 
@@ -2452,7 +2461,7 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
   auto& bvhAlux    = usesSsbo(lightsTree.bvhAlux,     shaders.lightsBvh.sizeofBuffer(2, numLights * 2));
   auto& ctrl       = usesSsboInit(lightsTree.bvhCtrl, shaders.lightsBvh.sizeofBuffer(3, (numLights + 31 )/32));
 
-  const bool ltree = settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced;
+  const bool ltree = settings.pathTraceEnabled || settings.giMethod==GiMethod::PathTraced || isRtReflections();
   const bool lbvh  = (settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering);
 
   cmd.setDebugMarker("LightsTree");
