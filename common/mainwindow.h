@@ -185,6 +185,7 @@ class MainWindow : public Tempest::Window {
       Marvin                   marvin;
       };
     void          loadCapture();
+    bool          isCaptureRunning() const;
     void          tickCapture();
 
     Fps           fps;

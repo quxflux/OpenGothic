@@ -325,6 +325,10 @@ void MainWindow::metricsEvent(DisplayMetricsEvent& event) {
   }
 
 void MainWindow::mouseDownEvent(MouseEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   if(event.button<sizeof(mouseP))
     mouseP[event.button]=true;
   auto act     = keycodec.tr(event);
@@ -333,6 +337,10 @@ void MainWindow::mouseDownEvent(MouseEvent &event) {
   }
 
 void MainWindow::mouseUpEvent(MouseEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   auto act     = keycodec.tr(event);
   auto mapping = keycodec.mapping(event);
   player.onKeyReleased(act,mapping);
@@ -341,6 +349,10 @@ void MainWindow::mouseUpEvent(MouseEvent &event) {
   }
 
 void MainWindow::mouseDragEvent(MouseEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   const bool fs = SystemApi::isFullscreen(hwnd());
   if(!mouseP[Event::ButtonLeft] && !fs)
     return;
@@ -350,6 +362,10 @@ void MainWindow::mouseDragEvent(MouseEvent &event) {
   }
 
 void MainWindow::mouseMoveEvent(MouseEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   processMouse(event,SystemApi::isFullscreen(hwnd()));
   }
 
@@ -417,11 +433,19 @@ void MainWindow::onSettings() {
   }
 
 void MainWindow::mouseWheelEvent(MouseEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   if(auto camera = Gothic::inst().camera())
     camera->changeZoom(event.delta);
   }
 
 void MainWindow::keyDownEvent(KeyEvent &event) {
+  if(isCaptureRunning()) {
+    event.accept();
+    return;
+    }
   if(video.isActive()){
     event.accept();
     video.keyDownEvent(event);
@@ -1369,6 +1393,11 @@ void MainWindow::BenchmarkData::clear() {
   fpsSum = 0;
   }
 
+bool MainWindow::isCaptureRunning() const {
+  // a running capture script owns the game: e.g. Alt+Tab would make the hero act
+  return capture.next<capture.lines.size();
+  }
+
 void MainWindow::loadCapture() {
   const auto path = CommandLine::inst().captureScript();
   if(path.empty())
@@ -1427,11 +1456,17 @@ void MainWindow::tickCapture() {
       continue;
       }
     if(cmd=="camera") {
-      // yaw pitch, in degrees
+      // yaw pitch, in degrees: the follow camera stays behind the player, so turn the player
       float yaw = 0, pitch = 0;
       std::sscanf(arg.c_str(), "%f %f", &yaw, &pitch);
-      if(auto c = Gothic::inst().camera())
-        c->setSpin(PointF(pitch, yaw));
+      auto pl = Gothic::inst().player();
+      auto c  = Gothic::inst().camera();
+      if(pl!=nullptr && c!=nullptr) {
+        pl->setDirection(yaw);
+        pl->updateTransform();
+        c->reset(pl);
+        c->setSpin(PointF(pitch, c->spin().y));
+        }
       continue;
       }
     if(cmd=="shot") {
