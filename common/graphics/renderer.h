@@ -117,6 +117,8 @@ class Renderer final {
     void drawReflections  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawUnderwater   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawFog          (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawMotionVectors(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawMotionDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
 
@@ -142,12 +144,14 @@ class Renderer final {
     void toggleVsm();
     void toggleRtsm();
     void togglePathtrace();
+    void toggleMotionDbg();
 
     struct Settings {
       const uint32_t shadowResolution   = 2048;
       bool           swrEnabled         = false;
       bool           swrtEnabled        = false;
       bool           pathTraceEnabled   = false;
+      bool           motionDbgEnabled   = false;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
@@ -187,6 +191,7 @@ class Renderer final {
 
     Tempest::Attachment       gbufDiffuse;
     Tempest::Attachment       gbufNormal;
+    Tempest::StorageImage     motionVectors;
 
     struct Shadow {
       Tempest::RenderPipeline* directLightPso = nullptr;

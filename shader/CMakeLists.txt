@@ -385,6 +385,10 @@ add_shader(cmaa2_process_candidates.comp           antialiasing/cmaa2/process_ca
 add_shader(cmaa2_deferred_color_apply_2x2.vert     antialiasing/cmaa2/deferred_color_apply_2x2.vert)
 add_shader(cmaa2_deferred_color_apply_2x2.frag     antialiasing/cmaa2/deferred_color_apply_2x2.frag)
 
+# temporal
+add_shader(camera_motion.comp        temporal/camera_motion.comp)
+add_shader(motion_dbg.frag           temporal/motion_dbg.frag)
+
 # virtual shadows
 add_shader(vsm_dbg.frag              virtual_shadow/vsm_direct_light.frag -DDEBUG)
 add_shader(vsm_mark_pages.comp       virtual_shadow/vsm_mark_pages.comp)

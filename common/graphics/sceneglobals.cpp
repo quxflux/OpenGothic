@@ -105,11 +105,25 @@ void SceneGlobals::setViewProject(const Tempest::Matrix4x4& v, const Tempest::Ma
   uboGlobalCpu.pfxDepth = Tempest::Vec3::normalize({vp.at(0,2), vp.at(1,2), vp.at(2,2)});
   }
 
-void SceneGlobals::setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj, const Tempest::Matrix4x4* sh) {
-  viewLwc = view;
+void SceneGlobals::setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj,
+                              const Tempest::Vec3& origin, const Tempest::Matrix4x4* sh) {
+  viewLwc   = view;
+  originLwc = origin;
 
-  auto m = proj;
-  m.mul(viewLwc);
+  auto vp = proj;
+  vp.mul(viewLwc);
+
+  // previous frame view-projection, rebased to the current camera origin to keep precision
+  auto prev = hasPrevView ? prevViewProjLwc : vp;
+  if(hasPrevView)
+    prev.translate(origin - prevOriginLwc);
+  uboGlobalCpu.viewProjectLwcPrev = prev;
+
+  prevViewProjLwc = vp;
+  prevOriginLwc   = origin;
+  hasPrevView     = true;
+
+  auto m = vp;
   m.inverse();
   uboGlobalCpu.viewProjectLwcInv = m;
   for(size_t i=0; i<Resources::ShadowLayers; ++i)
@@ -189,6 +203,7 @@ void SceneGlobals::commitUbo(uint8_t fId) {
 
 void SceneGlobals::prepareGlobals(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t fId) {
   static_assert(sizeof(UboGlobal)%sizeof(uint32_t)==0);
+  static_assert(offsetof(UboGlobal, viewProjectLwcPrev) % 16 == 0, "std140 mat4 alignment");
 
   cmd.setDebugMarker("Update globals");
   cmd.setFramebuffer({});

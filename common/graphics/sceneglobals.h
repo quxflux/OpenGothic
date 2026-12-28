@@ -30,7 +30,8 @@ class SceneGlobals final {
     void setViewProject(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj,
                         float zNear, float zFar,
                         const Tempest::Matrix4x4 *sh);
-    void setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj, const Tempest::Matrix4x4 *sh);
+    void setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& proj,
+                    const Tempest::Vec3& origin, const Tempest::Matrix4x4* sh);
     void setViewVsm(const Tempest::Matrix4x4& view, const Tempest::Matrix4x4& viewLwc);
     void setSky(const Sky& s);
     void setWorld(const WorldView& wview);
@@ -118,6 +119,7 @@ class SceneGlobals final {
       Tempest::Point                  hiZTileSize = {};
       Tempest::Point                  screenRes = {};
       Tempest::Vec2                   cloudsDir[2] = {};
+      Tempest::Matrix4x4              viewProjectLwcPrev;
 
       float                           probeGridBias = 3;
       };
@@ -135,5 +137,8 @@ class SceneGlobals final {
 
   private:
     UboGlobal                         uboGlobalCpu;
+    Tempest::Matrix4x4                prevViewProjLwc;
+    Tempest::Vec3                     prevOriginLwc;
+    bool                              hasPrevView = false;
   };
 

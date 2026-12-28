@@ -86,6 +86,7 @@ Renderer::Renderer() {
   Gothic::inst().toggleRtsm.bind(this, &Renderer::toggleRtsm);
 
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
+  Gothic::inst().toggleMotionDbg.bind(this, &Renderer::toggleMotionDbg);
 
   settings.giMethod     = Shaders::options().doGi;
   settings.shadowMethod = Shaders::options().doShadows;
@@ -238,6 +239,10 @@ void Renderer::togglePathtrace() {
   settings.pathTraceEnabled = !settings.pathTraceEnabled;
   pt.numFrames = 0;
   setupSettings();
+  }
+
+void Renderer::toggleMotionDbg() {
+  settings.motionDbgEnabled = !settings.motionDbgEnabled;
   }
 
 void Renderer::onWorldChanged() {
@@ -421,6 +426,7 @@ void Renderer::resetViewport(Tempest::Size res, Tempest::Size fullRes) {
 
   gbufDiffuse   = device.attachment(TextureFormat::RGBA8,w,h);
   gbufNormal    = device.attachment(TextureFormat::R32U, w,h);
+  motionVectors = device.image2d(TextureFormat::RG32F, w,h);
 
   ssao     = decltype(ssao)();
   epipolar = decltype(epipolar)();
@@ -749,6 +755,9 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     cmd.setDebugMarker("Fog");
     drawFog(cmd, wview);
     }
+
+  drawMotionVectors(cmd, wview);
+  drawMotionDbg(cmd);
 
   if(settings.aaEnabled) {
     cmd.setDebugMarker("CMAA2 & Tonemapping");
@@ -1790,6 +1799,30 @@ void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wvi
     } else {
     cmd.draw(nullptr, 0, 3);
     }
+  }
+
+void Renderer::drawMotionVectors(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  if(!settings.motionDbgEnabled)
+    return;
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("Motion vectors");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, zbuffer, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setBinding(2, motionVectors);
+  cmd.setPipeline(shaders.cameraMotion);
+  cmd.dispatchThreads(motionVectors.size());
+  }
+
+void Renderer::drawMotionDbg(Encoder<CommandBuffer>& cmd) {
+  if(!settings.motionDbgEnabled)
+    return;
+
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
+  cmd.setDebugMarker("Motion vectors-dbg");
+  cmd.setBinding(0, motionVectors, Sampler::nearest(ClampMode::ClampToEdge));
+  cmd.setPipeline(shaders.motionDbg);
+  cmd.draw(nullptr, 0, 3);
   }
 
 void Renderer::drawUnderwater(Encoder<CommandBuffer>& cmd, const WorldView& wview) {

@@ -223,6 +223,9 @@ void Shaders::compileShaders() noexcept {
   cmaa2EdgeColor2x2Presets[uint32_t(AaPreset::ULTRA)]  = computeShader("cmaa2_edges_color2x2_quality_1.comp.sprv");
 
   cmaa2ProcessCandidates = computeShader("cmaa2_process_candidates.comp.sprv");
+
+  cameraMotion = computeShader("camera_motion.comp.sprv");
+  motionDbg    = postEffect("triangle_uv", "motion_dbg", RenderState::ZTestMode::Always);
   {
     auto sh = GothicShader::get("cmaa2_deferred_color_apply_2x2.vert.sprv");
     auto vs = device.shader(sh.data,sh.len);
