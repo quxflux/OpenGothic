@@ -152,7 +152,8 @@ class Gothic final {
     bool         isBenchmarkModeCi() const;
     void         setBenchmarkMode(Benchmark b);
 
-    Tempest::Signal<void()> toggleGi, toggleVsm, toggleRtsm, togglePathtrace, toggleMotionDbg, toggleTaa, toggleRtReflections;
+    Tempest::Signal<void()> toggleGi, toggleVsm, toggleRtsm, togglePathtrace;
+    Tempest::Signal<void(std::string_view)> toggleRenderOption;
 
     LoadState    checkLoading() const;
     bool         finishLoading();

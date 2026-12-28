@@ -19,10 +19,10 @@ layout(binding = 3, rgba16f) uniform writeonly image2D result;
 layout(binding = 4) uniform sampler2D  gbufDiffuse;
 
 // Rough reflections are traced with one jittered ray per pixel: accumulate them over time.
-// Mirror-like ones are almost noise free and only need a little smoothing.
+// Mirror-like ones are almost noise free and only need a little smoothing; water keeps its ripples sharp.
 float blendWeight(float hint) {
   if(isGBufWater(hint))
-    return 0.5;
+    return 1.0;
   float rough;
   bool  metal;
   decodeReflectivity(hint, rough, metal);

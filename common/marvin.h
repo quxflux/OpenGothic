@@ -70,6 +70,7 @@ class Marvin {
       C_ToggleMotionDbg,
       C_ToggleTaa,
       C_ToggleRtReflections,
+      C_ToggleRtReflectionsDbg,
       };
 
     struct Cmd {

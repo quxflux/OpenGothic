@@ -102,9 +102,7 @@ Renderer::Renderer() {
   Gothic::inst().toggleRtsm.bind(this, &Renderer::toggleRtsm);
 
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
-  Gothic::inst().toggleMotionDbg.bind(this, &Renderer::toggleMotionDbg);
-  Gothic::inst().toggleTaa      .bind(this, &Renderer::toggleTaa);
-  Gothic::inst().toggleRtReflections.bind(this, &Renderer::toggleRtReflections);
+  Gothic::inst().toggleRenderOption.bind(this, &Renderer::toggleRenderOption);
   settings.taaEnabled = CommandLine::inst().isTaa();
   settings.rtrEnabled = CommandLine::inst().isRtReflections();
 
@@ -261,18 +259,21 @@ void Renderer::togglePathtrace() {
   setupSettings();
   }
 
-void Renderer::toggleMotionDbg() {
-  settings.motionDbgEnabled = !settings.motionDbgEnabled;
-  }
-
-void Renderer::toggleTaa() {
-  settings.taaEnabled = !settings.taaEnabled;
-  taa.reset           = true;
-  }
-
-void Renderer::toggleRtReflections() {
-  settings.rtrEnabled = !settings.rtrEnabled;
-  rtr.reset           = true;
+void Renderer::toggleRenderOption(std::string_view name) {
+  if(name=="motionvectors") {
+    settings.motionDbgEnabled = !settings.motionDbgEnabled;
+    }
+  else if(name=="taa") {
+    settings.taaEnabled = !settings.taaEnabled;
+    taa.reset           = true;
+    }
+  else if(name=="rtreflections") {
+    settings.rtrEnabled = !settings.rtrEnabled;
+    rtr.reset           = true;
+    }
+  else if(name=="rtreflectionsdbg") {
+    settings.rtrDbgEnabled = !settings.rtrDbgEnabled;
+    }
   }
 
 bool Renderer::isRtReflections() const {
@@ -1904,9 +1905,14 @@ void Renderer::drawRtReflections(Encoder<CommandBuffer>& cmd, const WorldView& w
   auto& prev = rtr.history[(rtr.frame + 1) % 2];
   auto& curr = rtr.history[rtr.frame % 2];
 
+  struct Push {
+    uint32_t frameId;
+    uint32_t debug;
+    } push = {rtr.frame, settings.rtrDbgEnabled ? 1u : 0u};
+
   cmd.setFramebuffer({});
   cmd.setDebugMarker("RT reflections");
-  cmd.setPushData(rtr.frame);
+  cmd.setPushData(push);
   cmd.setBinding(0,  scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(1,  gbufDiffuse, Sampler::nearest (ClampMode::ClampToEdge));
   cmd.setBinding(2,  gbufNormal,  Sampler::nearest (ClampMode::ClampToEdge));

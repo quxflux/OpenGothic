@@ -10,12 +10,13 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const int   SsrSteps      = 32;
+const int   SsrSteps      = 64;
 const float RayDistance   = 50000.0; // 500m
 const float SsrThickness  = 0.02;    // in linear depth, relative
 
 layout(push_constant, std430) uniform Push {
   uint frameId;
+  uint debug; // colour by path: red - screen space, green - ray traced, blue - sky
   } push;
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 1) uniform sampler2D  gbufDiffuse;
@@ -49,34 +50,64 @@ vec3 sampleGgx(vec3 n, float alpha, vec2 u) {
   return normalize(t*(cos(phi)*sinT) + b*(sin(phi)*sinT) + n*cosT);
   }
 
+// Distance along the ray until it leaves the view frustum
+float frustumRayLength(vec3 pos, vec3 dir) {
+  float ret = RayDistance;
+  for(int i=0; i<6; ++i) {
+    const float step = dot(scene.frustrum[i].xyz, dir);
+    if(step < 0.0)
+      ret = min(ret, dot(vec4(pos,1.0), scene.frustrum[i])/-step);
+    }
+  return max(ret, 0.0);
+  }
+
+bool isBehindDepth(vec3 pos) {
+  return textureLod(depth, pos.xy*0.5 + 0.5, 0).r < pos.z;
+  }
+
 // Screen-space march first: catches NPCs and other geometry missing from the TLAS.
 bool traceScreen(vec3 start, vec3 dir, out vec4 color) {
-  const vec4 end4 = scene.viewProject*vec4(start + dir*RayDistance, 1.0);
-  const vec4 bgn4 = scene.viewProject*vec4(start, 1.0);
-  if(end4.w <= 0.0)
-    return false; // towards the camera: leave to RT
+  const float len  = frustumRayLength(start, dir);
+  const vec4  bgn4 = scene.viewProject*vec4(start, 1.0);
+  const vec4  end4 = scene.viewProject*vec4(start + dir*len, 1.0);
+  if(len <= 0.0 || end4.w <= 0.0)
+    return false;
 
   const vec3  bgn = bgn4.xyz/bgn4.w;
   const vec3  end = end4.xyz/end4.w;
   const float off = interleavedGradientNoise(vec2(gl_GlobalInvocationID.xy) + float(push.frameId%64u)*5.588238);
 
+  float tPrev = 0;
   for(int i=1; i<=SsrSteps; ++i) {
     const float t   = (float(i) + off)/float(SsrSteps);
     const vec3  pos = mix(bgn, end, t*t);
     if(any(greaterThan(abs(pos.xy), vec2(1.0))) || pos.z>=1.0)
       return false;
-
-    const vec2  uv = pos.xy*0.5 + 0.5;
-    const float z  = textureLod(depth, uv, 0).r;
-    if(z >= pos.z || z>=1.0)
+    if(!isBehindDepth(pos)) {
+      tPrev = t;
       continue;
+      }
 
-    const float rayLin = linearDepth(pos.z, scene.clipInfo);
-    const float smpLin = linearDepth(z,     scene.clipInfo);
+    // refine the crossing between the last step in front of the depth buffer and this one
+    float lo = tPrev, hi = t;
+    for(int r=0; r<5; ++r) {
+      const float mid = 0.5*(lo + hi);
+      if(isBehindDepth(mix(bgn, end, mid*mid)))
+        hi = mid; else
+        lo = mid;
+      }
+
+    const vec3  hitPos = mix(bgn, end, hi*hi);
+    const vec2  uv     = hitPos.xy*0.5 + 0.5;
+    const float z      = textureLod(depth, uv, 0).r;
+    if(z>=1.0)
+      return false;
+    const float rayLin = linearDepth(hitPos.z, scene.clipInfo);
+    const float smpLin = linearDepth(z,        scene.clipInfo);
     if(rayLin - smpLin > rayLin*SsrThickness)
       return false; // passed behind an occluder: screen data is not enough
 
-    const vec4 hit = scene.viewProjectInv*vec4(pos.xy, z, 1.0);
+    const vec4 hit = scene.viewProjectInv*vec4(hitPos.xy, z, 1.0);
     color = vec4(textureLod(sceneColor, uv, 0).rgb, length(hit.xyz/hit.w - start));
     return true;
     }
@@ -153,8 +184,11 @@ void main() {
   const vec3 start = pos + n*2.0; // 2cm off the surface
   vec4 color;
   if(traceScreen(start, refl, color)) {
-    imageStore(result, frag, color);
+    imageStore(result, frag, push.debug!=0 ? vec4(1,0,0,1) : color);
     return;
     }
-  imageStore(result, frag, traceWorld(start, refl));
+  const vec4 world = traceWorld(start, refl);
+  if(push.debug!=0)
+    imageStore(result, frag, world.a>=RayDistance ? vec4(0,0,1,1) : vec4(0,1,0,1)); else
+    imageStore(result, frag, world);
   }
