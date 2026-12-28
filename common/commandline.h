@@ -51,6 +51,7 @@ class CommandLine {
     bool                isRtReflections()   const { return rtr;          }
     std::string_view    defaultSave()       const { return saveDef;      }
     std::string_view    captureScript()     const { return capture;      }
+    std::u16string_view normalMapsDir()     const { return normalMaps;   }
 
     std::string         wrldDef;
 
@@ -63,6 +64,7 @@ class CommandLine {
     std::u16string      gcutscene;
     std::string         saveDef;
     std::string         capture;
+    std::u16string      normalMaps;
     bool                devmode       = false;
     bool                noMenu        = false;
     Benchmark           isBenchmark   = Benchmark::None;

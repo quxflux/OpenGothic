@@ -118,6 +118,13 @@ void DrawCommands::setBindings(Tempest::Encoder<CommandBuffer>& cmd, const DrawC
     cmd.setBinding(L_Sampler, smp);
     }
 
+  if(v==SceneGlobals::V_Main) {
+    if(cx.isBindless())
+      cmd.setBinding(L_NormalMap, buckets.normalMaps());
+    else
+      cmd.setBinding(L_NormalMap, bx.mat.normalMap!=nullptr ? *bx.mat.normalMap : Resources::flatNormalMap());
+    }
+
   if(v==SceneGlobals::V_Main && cx.isShadowmapRequired()) {
     cmd.setBinding(L_Shadow0, *scene.shadowMap[0], Resources::shadowSampler());
     cmd.setBinding(L_Shadow1, *scene.shadowMap[1], Resources::shadowSampler());

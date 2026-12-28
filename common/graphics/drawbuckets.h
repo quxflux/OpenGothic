@@ -49,6 +49,7 @@ class DrawBuckets {
     auto buckets() -> const std::vector<Bucket>&;
 
     auto& textures() const { return desc.tex;     }
+    auto& normalMaps() const { return desc.normal; }
     auto& vbo()      const { return desc.vbo;     }
     auto& ibo()      const { return desc.ibo;     }
     auto& morphId()  const { return desc.morphId; }
@@ -65,6 +66,7 @@ class DrawBuckets {
       BK_MORPH = 0x4,
       BK_WATER = 0x8,
       BK_METAL = 0x10,
+      BK_NORMAL_MAP = 0x20,
       };
 
     struct BucketGpu final {
@@ -80,6 +82,7 @@ class DrawBuckets {
 
     struct {
       Tempest::DescriptorArray tex;
+      Tempest::DescriptorArray normal;
       Tempest::DescriptorArray vbo;
       Tempest::DescriptorArray ibo;
       Tempest::DescriptorArray morphId;

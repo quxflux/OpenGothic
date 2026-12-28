@@ -88,6 +88,7 @@ const uint BK_SKIN  = 0x2;
 const uint BK_MORPH = 0x4;
 const uint BK_WATER = 0x8;
 const uint BK_METAL = 0x10;
+const uint BK_NORMAL_MAP = 0x20;
 
 struct Bucket {
   vec4  bbox[2];

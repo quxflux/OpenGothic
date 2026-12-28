@@ -26,6 +26,7 @@ class Material final {
       };
 
     const Tempest::Texture2d* tex=nullptr;
+    const Tempest::Texture2d* normalMap=nullptr;
     std::vector<const Tempest::Texture2d*> frames;
     AlphaFunc                 alpha            = AlphaTest;
     float                     alphaWeight      = 1;

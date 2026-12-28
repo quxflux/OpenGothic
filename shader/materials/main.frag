@@ -43,6 +43,10 @@ layout(push_constant, std430) uniform Push {
   } push;
 #endif
 
+#if defined(GBUFFER) && (MESH_TYPE!=T_PFX)
+layout(binding = L_NormalMap) uniform texture2D textureNormal[];
+#endif
+
 #if defined(WATER) || defined(GHOST)
 float unproject(float depth) {
   mat4 projInv = scene.projectInv;
@@ -146,13 +150,11 @@ vec4 dbgLambert() {
 #endif
 
 #if defined(MAT_UV)
-vec4 diffuseTex() {
+vec2 materialUv() {
 #if !defined(SIMPLE_MAT) && (MESH_TYPE!=T_PFX)
   ivec2 texAniMapDirPeriod = bucket[bucketId].texAniMapDirPeriod;
-  float alphaWeight        = bucket[bucketId].alphaWeight;
 #else
   ivec2 texAniMapDirPeriod = ivec2(0);
-  float alphaWeight        = 1;
 #endif
 
 #if !defined(SIMPLE_MAT)
@@ -168,10 +170,19 @@ vec4 diffuseTex() {
       texAnim.y  = float(fract)/float(texAniMapDirPeriod.y);
       }
   }
-  const vec2 uv = shInp.uv + texAnim;
+  return shInp.uv + texAnim;
 #else
-  const vec2 uv = shInp.uv;
+  return shInp.uv;
 #endif
+  }
+
+vec4 diffuseTex() {
+#if !defined(SIMPLE_MAT) && (MESH_TYPE!=T_PFX)
+  float alphaWeight = bucket[bucketId].alphaWeight;
+#else
+  float alphaWeight = 1;
+#endif
+  const vec2 uv = materialUv();
 
 #if defined(BINDLESS)
   nonuniformEXT uint tId = bucketId;
@@ -190,11 +201,45 @@ vec4 diffuseTex() {
   }
 #endif
 
+#if defined(GBUFFER) && (MESH_TYPE!=T_PFX)
+// Meshes carry no tangents: build the tangent frame from screen-space derivatives (Schueler, "Followup: Normal Mapping Without Precomputed Tangents")
+vec3 applyNormalMap(vec3 n) {
+  if((bucket[bucketId].flags & BK_NORMAL_MAP)==0)
+    return n;
+#if defined(BINDLESS)
+  nonuniformEXT uint tId = bucketId;
+#else
+  const         uint tId = 0;
+#endif
+  const vec2 uv = materialUv();
+  vec2 xy = texture(sampler2D(textureNormal[tId], samplerMain), uv).xy*2.0 - 1.0;
+  xy.y = -xy.y; // GD3D11 packs are OpenGL style (green up), texture v goes down
+  const vec3 tn = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+
+  const vec4 p4   = scene.viewProjectLwcInv*vec4(gl_FragCoord.xy*scene.screenResInv*2.0 - 1.0, gl_FragCoord.z, 1.0);
+  const vec3 p    = p4.xyz/p4.w;
+  const vec3 dp1  = dFdx(p),  dp2  = dFdy(p);
+  const vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+  const vec3 dp2perp = cross(dp2, n);
+  const vec3 dp1perp = cross(n, dp1);
+  const vec3 t = dp2perp*duv1.x + dp1perp*duv2.x;
+  const vec3 b = dp2perp*duv1.y + dp1perp*duv2.y;
+  const float len = max(dot(t, t), dot(b, b));
+  if(len<=0.0)
+    return n;
+  return normalize(mat3(t, b, n)*(tn*vec3(inversesqrt(len), inversesqrt(len), 1.0)));
+  }
+#endif
+
 #if defined(GBUFFER)
 void mainGBuffer(vec4 t) {
   outDiffuse.rgb = t.rgb;
   outDiffuse.a   = encodeHintBits();
+#if (MESH_TYPE!=T_PFX)
+  outNormal      = encodeNormal(applyNormalMap(normalize(shInp.normal)));
+#else
   outNormal      = encodeNormal(shInp.normal);
+#endif
   // outNormal      = vec4(flatNormal()*0.5 + vec3(0.5), 1.0);
 #if defined(MAT_MOTION)
   const vec2 uv = gl_FragCoord.xy*scene.screenResInv - scene.jitter.xy*0.5;

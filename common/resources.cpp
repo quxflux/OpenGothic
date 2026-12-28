@@ -10,6 +10,9 @@
 #include <Tempest/Log>
 #include <Tempest/Color>
 
+#include <cctype>
+#include <filesystem>
+
 #include <zenkit/MultiResolutionMesh.hh>
 #include <zenkit/ModelHierarchy.hh>
 #include <zenkit/Model.hh>
@@ -30,6 +33,7 @@
 #include "utils/fileext.h"
 #include "utils/gthfont.h"
 
+#include "commandline.h"
 #include "gothic.h"
 #include "utils/string_frm.h"
 
@@ -88,6 +92,16 @@ Resources::Resources(Tempest::Device &device)
   {
   Pixmap pm(1,1,TextureFormat::RGBA8);
   fbZero = device.texture(pm);
+  }
+
+  {
+  Pixmap pm(1,1,TextureFormat::RGBA8);
+  uint8_t* pix = reinterpret_cast<uint8_t*>(pm.data());
+  pix[0]=128;
+  pix[1]=128;
+  pix[2]=255;
+  pix[3]=255;
+  fbNormal = device.texture(pm);
   }
 
   fbImg = device.image2d(TextureFormat::R32U,1,1);
@@ -308,6 +322,10 @@ const Texture2d &Resources::fallbackBlack() {
   return inst->fbZero;
   }
 
+const Texture2d& Resources::flatNormalMap() {
+  return inst->fbNormal;
+  }
+
 const Tempest::StorageImage& Resources::fallbackImage() {
   return inst->fbImg;
   }
@@ -362,6 +380,69 @@ Tempest::Texture2d* Resources::implLoadTexture(std::string_view cname, bool forc
     }
   texCache[std::move(name)] = nullptr;
   return nullptr;
+  }
+
+// Same layout as GD3D11 replacements (<TEXTURE>_normal.dds), so existing normal map packs work unchanged
+void Resources::indexNormalMaps() {
+  normalMapIndexed = true;
+
+  const std::filesystem::path root(CommandLine::inst().rootPath());
+  std::vector<std::filesystem::path> dirs = {
+    root / "_work" / "data" / "textures" / "replacements",
+    root / "system" / "GD3D11" / "textures" / "replacements",
+    };
+  if(!CommandLine::inst().normalMapsDir().empty())
+    dirs.insert(dirs.begin(), std::filesystem::path(CommandLine::inst().normalMapsDir()));
+
+  std::error_code ec;
+  for(auto& dir:dirs) {
+    if(!std::filesystem::is_directory(dir, ec))
+      continue;
+    for(auto& e:std::filesystem::recursive_directory_iterator(dir, ec)) {
+      std::string file = e.path().filename().string();
+      for(auto& c:file)
+        c = char(std::toupper(c));
+      if(!e.is_regular_file(ec) || !file.ends_with("_NORMAL.DDS"))
+        continue;
+      file.resize(file.size() - std::string_view("_NORMAL.DDS").size());
+      normalMapIndex.emplace(std::move(file), e.path().u16string());
+      }
+    }
+  if(!normalMapIndex.empty())
+    Log::i("normal maps: ", normalMapIndex.size());
+  }
+
+Texture2d* Resources::implLoadNormalMap(std::string_view texture) {
+  if(!normalMapIndexed)
+    indexNormalMaps();
+  if(normalMapIndex.empty() || texture.empty())
+    return nullptr;
+
+  std::string key = std::string(texture.substr(0, texture.rfind('.')));
+  for(auto& c:key)
+    c = char(std::toupper(c));
+
+  auto cached = normalMapCache.find(key);
+  if(cached!=normalMapCache.end())
+    return cached->second.get();
+
+  std::unique_ptr<Texture2d> tex;
+  auto file = normalMapIndex.find(key);
+  std::error_code ec;
+  // packs ship tiny 1x1 placeholders to disable normal mapping for a texture
+  if(file!=normalMapIndex.end() && std::filesystem::file_size(file->second, ec)>256) {
+    try {
+      Pixmap pm(file->second);
+      if(pm.w()>1 && pm.h()>1)
+        tex = std::make_unique<Texture2d>(dev.texture(pm));
+      }
+    catch(...) {
+      Log::e("unable to load normal map: \"", key, "\"");
+      }
+    }
+  auto ret = tex.get();
+  normalMapCache[std::move(key)] = std::move(tex);
+  return ret;
   }
 
 Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMips) {
@@ -768,6 +849,11 @@ GthFont &Resources::implLoadFont(std::string_view name, FontType type, const flo
 
 Texture2d Resources::loadTextureUncached(std::string_view name, bool forceMips) {
   return inst->implLoadTextureUncached(name, forceMips);
+  }
+
+const Texture2d* Resources::loadNormalMap(std::string_view texture) {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  return inst->implLoadNormalMap(texture);
   }
 
 const Texture2d* Resources::loadTexture(std::string_view name, bool forceMips) {

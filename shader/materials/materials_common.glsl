@@ -48,6 +48,7 @@ const uint L_SceneClr   = 12;
 const uint L_GDepth     = 13;
 const uint L_CmdOffsets = 14;
 const uint L_InstPrev   = 15;
+const uint L_NormalMap  = 16;
 const uint L_VsmPages   = L_Shadow0;
 const uint L_VsmLights  = L_Shadow1;
 

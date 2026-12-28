@@ -24,6 +24,7 @@ Material::Material(const zenkit::Material& m, bool enableAlphaTest) {
     }
 
   loadFrames(m);
+  normalMap = Resources::loadNormalMap(m.texture);
 
   alpha = loadAlphaFunc(m.alpha_func,m.group,m.color.a,tex,enableAlphaTest);
   if(alpha==Water && m.name=="OWODWFALL_WATERFALL_01") {
@@ -75,6 +76,7 @@ Material::Material(const zenkit::IParticleEffect& src) {
 
 bool Material::operator ==(const Material& other) const {
   return tex==other.tex &&
+         normalMap==other.normalMap &&
          frames==other.frames &&
          alpha==other.alpha &&
          alphaWeight==other.alphaWeight &&

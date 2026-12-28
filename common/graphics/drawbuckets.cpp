@@ -27,6 +27,8 @@ uint32_t DrawBuckets::Bucket::flags() const {
     ret |= BK_WATER;
   if(mat.metal)
     ret |= BK_METAL;
+  if(mat.normalMap!=nullptr)
+    ret |= BK_NORMAL_MAP;
   return ret;
   }
 
@@ -91,11 +93,12 @@ void DrawBuckets::updateBindlessArrays() {
   if(!Shaders::options().doBindless)
     return;
 
-  std::vector<const Tempest::Texture2d*>     tex;
+  std::vector<const Tempest::Texture2d*>     tex, normal;
   std::vector<const Tempest::StorageBuffer*> vbo, ibo;
   std::vector<const Tempest::StorageBuffer*> morphId, morph;
   for(auto& i:bucketsCpu) {
     tex.push_back(i.mat.tex);
+    normal.push_back(i.mat.normalMap!=nullptr ? i.mat.normalMap : &Resources::flatNormalMap());
     if(i.staticMesh!=nullptr) {
       ibo    .push_back(&i.staticMesh->ibo8);
       vbo    .push_back(&i.staticMesh->vbo);
@@ -111,12 +114,14 @@ void DrawBuckets::updateBindlessArrays() {
 
   // avoid shader linking stutter in vulkan
   tex    .resize(roundup(tex.size()));
+  normal .resize(roundup(normal.size()));
   vbo    .resize(roundup(vbo.size()));
   ibo    .resize(roundup(ibo.size()));
   morphId.resize(roundup(morphId.size()));
   morph  .resize(roundup(morph.size()));
 
   Resources::recycle(std::move(desc.tex));
+  Resources::recycle(std::move(desc.normal));
   Resources::recycle(std::move(desc.vbo));
   Resources::recycle(std::move(desc.ibo));
   Resources::recycle(std::move(desc.morphId));
@@ -124,6 +129,7 @@ void DrawBuckets::updateBindlessArrays() {
 
   auto& device = Resources::device();
   desc.tex     = device.descriptors(tex);
+  desc.normal  = device.descriptors(normal);
   desc.vbo     = device.descriptors(vbo);
   desc.ibo     = device.descriptors(ibo);
   desc.morphId = device.descriptors(morphId);
