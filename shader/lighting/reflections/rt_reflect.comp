@@ -102,6 +102,11 @@ bool traceScreen(vec3 start, vec3 dir, out vec4 color) {
     const float z      = textureLod(depth, uv, 0).r;
     if(z>=1.0)
       return false;
+    if(isGBufWater(textureLod(gbufDiffuse, uv, 0).a)) {
+      // depth has the water surface, but sceneColor is the opaque scene below it: would reflect the sea floor
+      tPrev = t;
+      continue;
+      }
     const float rayLin = linearDepth(hitPos.z, scene.clipInfo);
     const float smpLin = linearDepth(z,        scene.clipInfo);
     if(rayLin - smpLin > rayLin*SsrThickness)
