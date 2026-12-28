@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.12)
 project(GothicShaders)
 
 set(HEADER "${PROJECT_BINARY_DIR}/sprv/shader.h")
-set(CPP    "${PROJECT_BINARY_DIR}/sprv/shader.cpp")
 
 file(GLOB_RECURSE SOURCES
   "${CMAKE_SOURCE_DIR}/shader/*.vert"
@@ -73,13 +72,27 @@ function(add_shader OUTPUT SOURCE)
   list(APPEND GLSL_CMD "-o")
   list(APPEND GLSL_CMD ${OUTPUT_FILE})
 
-  add_custom_command(
-    OUTPUT     ${OUTPUT_FILE}
-    DEPENDS    ${SOURCE_FILE} ${GLSL_SOURCES}
-    COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
-    COMMAND    ${GLSL_CMD}
-    VERBATIM
-    )
+  if(CMAKE_GENERATOR MATCHES "Ninja")
+    # track real includes, so a header change rebuilds only the shaders using it
+    list(APPEND GLSL_CMD "--depfile" "${OUTPUT_FILE}.d")
+    add_custom_command(
+      OUTPUT     ${OUTPUT_FILE}
+      DEPENDS    ${SOURCE_FILE}
+      DEPFILE    "${OUTPUT_FILE}.d"
+      COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
+      COMMAND    ${GLSL_CMD}
+      COMMAND    ${CMAKE_COMMAND} -DDEPFILE=${OUTPUT_FILE}.d -P "${CMAKE_SOURCE_DIR}/shader/fix_depfile.cmake"
+      VERBATIM
+      )
+  else()
+    add_custom_command(
+      OUTPUT     ${OUTPUT_FILE}
+      DEPENDS    ${SOURCE_FILE} ${GLSL_SOURCES}
+      COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
+      COMMAND    ${GLSL_CMD}
+      VERBATIM
+      )
+  endif()
 endfunction(add_shader)
 
 # Ubershader flags:
@@ -467,20 +480,46 @@ add_shader(sw_rendering_tbr.comp  software_rendering/sw_rendering_tbr.comp)
 add_shader(sw_light.comp          software_rendering/sw_light.comp)
 add_shader(vbuffer_blit.frag      software_rendering/vbuffer_blit.frag)
 
-add_custom_command(
-  OUTPUT     ${HEADER} ${CPP}
-  DEPENDS    ${OPENGOTHIC_SHADERS_SPRV}
-  COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
-  COMMAND    ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/shader/link_shaders.cmake"
-  WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-  )
+# Each shader is embedded in its own source file, so editing one shader recompiles one small file.
+# The header only depends on the list of shaders and is written at configure time.
+set(SHADER_CPP)
+set(HEADER_DECL)
+set(HEADER_GET)
+foreach(SPRV ${OPENGOTHIC_SHADERS_SPRV})
+  get_filename_component(NAME ${SPRV} NAME)
+  string(REPLACE "." "_" CLEAN_NAME ${NAME})
+  add_custom_command(
+    OUTPUT     "${SPRV}.cpp"
+    DEPENDS    ${SPRV} "${CMAKE_SOURCE_DIR}/shader/embed_shader.cmake"
+    COMMAND    ${CMAKE_COMMAND} -DINPUT=${SPRV} -DOUTPUT=${SPRV}.cpp -DNAME=${CLEAN_NAME} -P "${CMAKE_SOURCE_DIR}/shader/embed_shader.cmake"
+    VERBATIM
+    )
+  list(APPEND SHADER_CPP "${SPRV}.cpp")
+  string(APPEND HEADER_DECL "  static const GothicShader ${CLEAN_NAME};\n")
+  string(APPEND HEADER_GET  "  if(\"${NAME}\"==name)\n    return ${CLEAN_NAME};\n")
+endforeach()
 
-add_custom_target(shader
-  DEPENDS ${HEADER} ${CPP}
-  SOURCES ${SOURCES} "${CMAKE_SOURCE_DIR}/shader/link_shaders.cmake")
+file(WRITE "${HEADER}.in"
+  "#include <cstdint>\n"
+  "#include <string_view>\n"
+  "#include <string>\n"
+  "#include <stdexcept>\n"
+  "\n"
+  "struct GothicShader {\n"
+  "  const char* data;\n"
+  "  size_t      len;\n"
+  "${HEADER_DECL}"
+  "  static GothicShader get(std::string_view name);\n"
+  "  };\n"
+  "inline GothicShader GothicShader::get(std::string_view name) {\n"
+  "${HEADER_GET}"
+  "  throw std::runtime_error(\"shader not found: \"+std::string(name));\n"
+  "  }\n")
+configure_file("${HEADER}.in" "${HEADER}" COPYONLY)
 
-add_library(${PROJECT_NAME} STATIC ${HEADER} ${CPP})
-add_dependencies(${PROJECT_NAME} shader)
+add_custom_target(shader SOURCES ${SOURCES} "${CMAKE_SOURCE_DIR}/shader/embed_shader.cmake")
+
+add_library(${PROJECT_NAME} STATIC ${HEADER} ${SHADER_CPP})
 
 target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/sprv")
 set_target_properties(
