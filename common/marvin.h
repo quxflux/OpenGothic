@@ -74,6 +74,7 @@ class Marvin {
       C_ToggleNormalMaps,
       C_ToggleBloom,
       C_ToggleRtao,
+      C_ToggleDlss,
       };
 
     struct Cmd {

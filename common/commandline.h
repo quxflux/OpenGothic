@@ -50,6 +50,7 @@ class CommandLine {
     bool                isTaa()             const { return taa;          }
     bool                isRtReflections()   const { return rtr;          }
     bool                isRtao()            const { return rtao;         }
+    DlssMode            dlssMode()          const { return dlss;         }
     std::string_view    defaultSave()       const { return saveDef;      }
     std::string_view    captureScript()     const { return capture;      }
     std::u16string_view normalMapsDir()     const { return normalMaps;   }
@@ -91,5 +92,6 @@ class CommandLine {
     bool                taa           = false;
     bool                rtr           = false;
     bool                rtao          = false;
+    DlssMode            dlss          = DlssMode::Off;
     };
 

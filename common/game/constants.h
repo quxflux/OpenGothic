@@ -558,3 +558,12 @@ enum class GiMethod : uint8_t {
   PathTraced,
   Count
   };
+
+enum class DlssMode : uint8_t {
+  Off,
+  Dlaa,
+  Quality,
+  Balanced,
+  Performance,
+  UltraPerformance,
+  };

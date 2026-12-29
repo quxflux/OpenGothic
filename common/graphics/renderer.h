@@ -12,6 +12,7 @@
 
 #include "worldview.h"
 #include "shaders.h"
+#include "dlss.h"
 
 class Camera;
 class InventoryMenu;
@@ -120,6 +121,9 @@ class Renderer final {
     void drawMotionVectors(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMotionDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawTaa          (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawDlss         (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    bool isDlss           () const;
+    auto postScene        () -> Tempest::Attachment&;
     void drawReactiveMask (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawBloom        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     struct TemporalImages;
@@ -169,6 +173,7 @@ class Renderer final {
       bool           normalMapsEnabled  = true;
       bool           bloomEnabled       = true;
       bool           rtaoEnabled        = false;
+      DlssMode       dlssMode           = DlssMode::Off;
       ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
@@ -210,6 +215,10 @@ class Renderer final {
     Tempest::Attachment       gbufNormal;
     Tempest::Attachment       gbufMotion;
     Tempest::StorageImage     motionVectors;
+    Tempest::StorageImage     dlssOutput;
+    Tempest::Attachment       sceneUpscaled;
+    std::unique_ptr<Dlss>     dlss;
+    Tempest::Vec2             dlssJitter;
     Tempest::StorageImage     reactiveMask;
 
     struct Shadow {

@@ -24,6 +24,7 @@
 #include "gothic.h"
 #include "build.h"
 #include "commandline.h"
+#include "graphics/dlss.h"
 
 #include <dmusic.h>
 
@@ -55,6 +56,11 @@ std::unique_ptr<Tempest::AbstractGraphicsApi> mkApi(const CommandLine& g) {
 #endif
     case CommandLine::Vulkan:
 #if !defined(__APPLE__)
+      if(g.dlssMode()!=DlssMode::Off) {
+        std::vector<std::string> instExt, devExt;
+        Dlss::requiredExtensions(instExt, devExt);
+        return std::make_unique<Tempest::VulkanApi>(flg, instExt, devExt);
+        }
       return std::make_unique<Tempest::VulkanApi>(flg);
 #else
       break;

@@ -180,6 +180,24 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         capture = argv[i];
       }
+    else if(arg=="-dlss") {
+      ++i;
+      if(i<argc) {
+        const std::string_view m = argv[i];
+        if(m=="dlaa")
+          dlss = DlssMode::Dlaa;
+        else if(m=="quality" || m=="1")
+          dlss = DlssMode::Quality;
+        else if(m=="balanced")
+          dlss = DlssMode::Balanced;
+        else if(m=="performance")
+          dlss = DlssMode::Performance;
+        else if(m=="ultra")
+          dlss = DlssMode::UltraPerformance;
+        else
+          dlss = DlssMode::Off;
+        }
+      }
     else if(arg=="-rtao") {
       ++i;
       if(i<argc)

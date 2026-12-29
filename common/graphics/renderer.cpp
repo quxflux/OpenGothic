@@ -53,9 +53,10 @@ static float halton(uint32_t i, uint32_t base) {
   return r;
   }
 
-// Halton(2,3) subpixel offset in NDC; 8 samples are enough for a 0.1 history weight
-static Vec2 taaJitter(uint32_t frame, Size res) {
-  const uint32_t i = frame % 8 + 1;
+// Halton(2,3) subpixel offset in NDC; 8 samples are enough for a 0.1 history weight,
+// upscaling needs more to cover every output pixel
+static Vec2 taaJitter(uint32_t frame, Size res, uint32_t phases) {
+  const uint32_t i = frame % phases + 1;
   return Vec2((halton(i, 2) - 0.5f) * 2.f / float(res.w), (halton(i, 3) - 0.5f) * 2.f / float(res.h));
   }
 
@@ -106,6 +107,12 @@ Renderer::Renderer() {
   settings.taaEnabled = CommandLine::inst().isTaa();
   settings.rtrEnabled = CommandLine::inst().isRtReflections();
   settings.rtaoEnabled = CommandLine::inst().isRtao();
+  settings.dlssMode    = CommandLine::inst().dlssMode();
+  if(settings.dlssMode!=DlssMode::Off) {
+    dlss = std::make_unique<Dlss>();
+    if(!dlss->isSupported())
+      settings.dlssMode = DlssMode::Off;
+    }
 
   settings.giMethod     = Shaders::options().doGi;
   settings.shadowMethod = Shaders::options().doShadows;
@@ -158,7 +165,7 @@ void Renderer::setupSettings() {
     settings.moonSize = 400;
 
   settings.vidResIndex = Gothic::settingsGetF("INTERNAL","vidResIndex");
-  settings.aaEnabled   = (Shaders::options().aaPreset>0) && (settings.vidResIndex==0);
+  settings.aaEnabled   = (Shaders::options().aaPreset>0) && (settings.vidResIndex==0) && !isDlss();
 
   switch(settings.shadowMethod) {
     case ShadowMethod::None:
@@ -290,11 +297,26 @@ void Renderer::toggleRenderOption(std::string_view name, bool& enabled) {
     settings.bloomEnabled = !settings.bloomEnabled;
     enabled               = settings.bloomEnabled;
     }
+  else if(name=="dlss") {
+    if(dlss!=nullptr && dlss->isSupported()) {
+      settings.dlssMode = settings.dlssMode==DlssMode::Off ? CommandLine::inst().dlssMode() : DlssMode::Off;
+      taa.reset         = true;
+      }
+    enabled = isDlss();
+    }
   else if(name=="rtao") {
     settings.rtaoEnabled = !settings.rtaoEnabled;
     rtao.reset           = true;
     enabled              = settings.rtaoEnabled && Shaders::isPathTracedGiSupported();
     }
+  }
+
+bool Renderer::isDlss() const {
+  return settings.dlssMode!=DlssMode::Off && dlss!=nullptr;
+  }
+
+Attachment& Renderer::postScene() {
+  return isDlss() ? sceneUpscaled : sceneLinear;
   }
 
 bool Renderer::isRtReflections() const {
@@ -464,6 +486,14 @@ void Renderer::resetViewport(Tempest::Size res, Tempest::Size fullRes) {
     cmaa2.deferredBlendItemListHeads = device.image2d(TextureFormat::R32U, (w + 1) / 2, (h + 1) / 2);
     cmaa2.controlBuffer              = device.ssbo(nullptr, 5 * sizeof(uint32_t));
     cmaa2.indirectBuffer             = device.ssbo(nullptr, sizeof(DispatchIndirectCommand) + sizeof(DrawIndirectCommand));
+    }
+
+  if(isDlss()) {
+    dlssOutput    = device.image2d(TextureFormat::RGBA16F, fullRes);
+    sceneUpscaled = device.attachment(TextureFormat::R11G11B10UF, fullRes);
+    } else {
+    dlssOutput    = StorageImage();
+    sceneUpscaled = Attachment();
     }
 
   zbuffer = device.zbuffer(zBufferFormat,w,h);
@@ -734,7 +764,9 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   prepareUniforms(wview);
-  const auto jitter = settings.taaEnabled ? taaJitter(taa.frame, res) : Vec2();
+  const uint32_t phases = isDlss() ? uint32_t(std::ceil(8.f*float(result.w()*result.h())/float(res.w*res.h))) : 8;
+  const auto     jitter = (settings.taaEnabled || isDlss()) ? taaJitter(taa.frame, res, phases) : Vec2();
+  dlssJitter = Vec2(jitter.x*float(res.w)*0.5f, jitter.y*float(res.h)*0.5f);
   wview.setNormalMapsEnabled(settings.normalMapsEnabled);
   wview.preFrameUpdate(camera, jitter, tickCount, fId);
   wview.prepareGlobals(cmd,fId);
@@ -834,10 +866,11 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   drawTaa(cmd);
+  drawDlss(cmd);
   drawMotionDbg(cmd);
   drawBloom(cmd);
 
-  if(settings.aaEnabled && !settings.taaEnabled) {
+  if(settings.aaEnabled && !settings.taaEnabled && !isDlss()) {
     cmd.setDebugMarker("CMAA2 & Tonemapping");
     drawCMAA2(result, cmd, wview);
     } else {
@@ -869,14 +902,15 @@ void Renderer::drawTonemapping(Attachment& result, Encoder<CommandBuffer>& cmd, 
   if(mul>0)
     p.mul = mul;
 
-  auto& pso = (settings.vidResIndex==0) ? shaders.tonemapping : shaders.tonemappingUpscale;
+  auto&      scene  = postScene();
+  const bool native = scene.size()==result.size();
+  auto&      pso    = native ? shaders.tonemapping : shaders.tonemappingUpscale;
   cmd.setFramebuffer({ {result, Tempest::Discard, Tempest::Preserve} });
   cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
   // This Lanczos implementation pairs adjacent weights using bilinear sampling.
   // Keep nearest sampling at native resolution.
-  const auto sampler = settings.vidResIndex==0 ? Sampler::nearest(ClampMode::ClampToEdge) :
-                                               Sampler::bilinear(ClampMode::ClampToEdge);
-  cmd.setBinding(1, sceneLinear, sampler);
+  const auto sampler = native ? Sampler::nearest(ClampMode::ClampToEdge) : Sampler::bilinear(ClampMode::ClampToEdge);
+  cmd.setBinding(1, scene, sampler);
   cmd.setPushData(p);
   cmd.setPipeline(pso);
   cmd.draw(nullptr, 0, 3);
@@ -1895,7 +1929,7 @@ void Renderer::drawReflections(Encoder<CommandBuffer>& cmd, const WorldView& wvi
   }
 
 void Renderer::drawMotionVectors(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  if(!settings.motionDbgEnabled && !settings.taaEnabled && !isRtReflections())
+  if(!settings.motionDbgEnabled && !settings.taaEnabled && !isDlss() && !isRtReflections())
     return;
 
   cmd.setFramebuffer({});
@@ -1912,7 +1946,7 @@ void Renderer::drawMotionDbg(Encoder<CommandBuffer>& cmd) {
   if(!settings.motionDbgEnabled)
     return;
 
-  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
+  cmd.setFramebuffer({{postScene(), Tempest::Preserve, Tempest::Preserve}});
   cmd.setDebugMarker("Motion vectors-dbg");
   cmd.setBinding(0, motionVectors, Sampler::nearest(ClampMode::ClampToEdge));
   cmd.setPipeline(shaders.motionDbg);
@@ -2145,7 +2179,7 @@ void Renderer::drawBloom(Encoder<CommandBuffer>& cmd) {
   }
 
 void Renderer::drawReactiveMask(Encoder<CommandBuffer>& cmd) {
-  if(!settings.taaEnabled)
+  if(!settings.taaEnabled && !isDlss())
     return;
 
   // sceneOpaque is only stashed when the depth format can be sampled
@@ -2161,7 +2195,7 @@ void Renderer::drawReactiveMask(Encoder<CommandBuffer>& cmd) {
   }
 
 void Renderer::drawTaa(Encoder<CommandBuffer>& cmd) {
-  if(!settings.taaEnabled)
+  if(!settings.taaEnabled || isDlss())
     return;
 
   auto& device = Resources::device();
@@ -2191,6 +2225,32 @@ void Renderer::drawTaa(Encoder<CommandBuffer>& cmd) {
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}});
   cmd.setBinding(0, curr, Sampler::nearest());
+  cmd.setPipeline(shaders.copy);
+  cmd.draw(nullptr, 0, 3);
+
+  taa.reset = false;
+  taa.frame++;
+  }
+
+void Renderer::drawDlss(Encoder<CommandBuffer>& cmd) {
+  if(!isDlss() || dlssOutput.isEmpty())
+    return;
+
+  Dlss::Inputs in;
+  in.color    = &sceneLinear;
+  in.depth    = &zbuffer;
+  in.motion   = &motionVectors;
+  in.reactive = &reactiveMask;
+  in.output   = &dlssOutput;
+  in.jitter   = dlssJitter;
+  in.reset    = taa.reset;
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("DLSS");
+  dlss->evaluate(cmd, settings.dlssMode, in);
+
+  cmd.setFramebuffer({{sceneUpscaled, Tempest::Discard, Tempest::Preserve}});
+  cmd.setBinding(0, dlssOutput, Sampler::nearest());
   cmd.setPipeline(shaders.copy);
   cmd.draw(nullptr, 0, 3);
 
@@ -3464,6 +3524,8 @@ Tempest::Attachment Renderer::screenshoot(uint8_t frameId, Tempest::Size size) {
   }
 
 float Renderer::internalResolutionScale() const {
+  if(isDlss() && !sceneUpscaled.isEmpty())
+    return float(sceneLinear.w())/float(sceneUpscaled.w());
   if(settings.vidResIndex==0)
     return 1;
   if(settings.vidResIndex==1)
@@ -3472,6 +3534,8 @@ float Renderer::internalResolutionScale() const {
   }
 
 Size Renderer::internalResolution(Tempest::Size src) const {
+  if(isDlss())
+    return dlss->renderSize(src, settings.dlssMode);
   if(settings.vidResIndex==0)
      return src;
   if(settings.vidResIndex==1)

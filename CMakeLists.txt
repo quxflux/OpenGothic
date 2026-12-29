@@ -138,6 +138,30 @@ add_subdirectory(lib/Tempest/Engine)
 include_directories(lib/Tempest/Engine/include)
 target_link_libraries(${PROJECT_NAME} Tempest)
 
+# NVIDIA DLSS, optional: the root of the DLSS SDK or the Streamline SDK (which bundles NGX)
+set(OPENGOTHIC_DLSS_SDK "" CACHE PATH "NVIDIA DLSS or Streamline SDK root, enables DLSS")
+if(WIN32 AND OPENGOTHIC_DLSS_SDK)
+  find_path(NGX_INCLUDE_DIR nvsdk_ngx_vk.h NO_DEFAULT_PATH
+    HINTS "${OPENGOTHIC_DLSS_SDK}/include" "${OPENGOTHIC_DLSS_SDK}/external/ngx-sdk/include")
+  find_library(NGX_LIBRARY nvsdk_ngx_d NO_DEFAULT_PATH
+    HINTS "${OPENGOTHIC_DLSS_SDK}/lib/Windows_x86_64/x64" "${OPENGOTHIC_DLSS_SDK}/external/ngx-sdk/lib/Windows_x86_64")
+  find_file(NGX_DLSS_DLL nvngx_dlss.dll NO_DEFAULT_PATH
+    HINTS "${OPENGOTHIC_DLSS_SDK}/lib/Windows_x86_64/rel" "${OPENGOTHIC_DLSS_SDK}/bin/x64")
+  if(NGX_INCLUDE_DIR AND NGX_LIBRARY AND NGX_DLSS_DLL)
+    message(STATUS "DLSS: enabled (${NGX_DLSS_DLL})")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE OPENGOTHIC_WITH_DLSS)
+    target_include_directories(${PROJECT_NAME} PRIVATE "${NGX_INCLUDE_DIR}" "$ENV{VULKAN_SDK}/include")
+    target_link_libraries(${PROJECT_NAME} "${NGX_LIBRARY}")
+    add_custom_command(
+        OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/opengothic/nvngx_dlss.dll
+        DEPENDS ${NGX_DLSS_DLL}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${NGX_DLSS_DLL} ${CMAKE_CURRENT_BINARY_DIR}/opengothic/nvngx_dlss.dll)
+    add_custom_target(dlss_runtime ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/opengothic/nvngx_dlss.dll)
+  else()
+    message(WARNING "DLSS: NGX headers, library or nvngx_dlss.dll not found in ${OPENGOTHIC_DLSS_SDK}")
+  endif()
+endif()
+
 # zip
 include_directories(lib/miniz)
 add_definitions(-DMINIZ_NO_STDIO)
